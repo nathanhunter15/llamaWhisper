@@ -11,7 +11,9 @@ struct Bench {
         }
     }
     static func run() async throws {
-        let store = ModelStore()
+        let store = ProcessInfo.processInfo.environment["LLAMA_BENCH_MODELS"].map {
+            ModelStore(root: URL(fileURLWithPath: $0))
+        } ?? ModelStore()
         var args = Array(CommandLine.arguments.dropFirst())
         guard let command = args.first else {
             print("""
@@ -63,7 +65,7 @@ struct Bench {
         let details = try await AudioFiles.convert(source, to: wav)
         print(String(format: "%.2f seconds of audio", details.duration))
         var failures = 0
-        let engine = SpeechEngine()
+        let engine = SpeechEngine(store: store)
         for model in chosen {
             do {
                 print("\n\(model.name)")

@@ -6,13 +6,14 @@ import UniformTypeIdentifiers
 
 enum Page: String, Identifiable { case people, models, preferences; var id: Self { self } }
 enum Dialog: Identifiable {
-    case voice(UUID, String), rename(UUID, UUID), share(UUID, Set<UUID>), tools(Page)
+    case voice(UUID, String), rename(UUID, UUID), share(UUID, Set<UUID>), tools(Page), compare(Job)
     var id: String {
         switch self {
         case .voice(_, let key): return key
         case .rename(_, let chapter): return chapter.uuidString
         case .share(let doc, _): return doc.uuidString
         case .tools(let page): return page.rawValue
+        case .compare(let job): return "compare-" + job.part.uuidString
         }
     }
 }
@@ -68,7 +69,8 @@ final class Studio {
     var clipboardOnly: Bool { didSet { defaults.set(clipboardOnly, forKey: "clipboardOnly") } }
     var trusted = ShortcutMonitor.access
     var seenIntro: Bool { didSet { defaults.set(seenIntro, forKey: "seenIntro") } }
-    var recorder: Recorder?
+    var recorder: (any CaptureDriver)?
+    @ObservationIgnored var customDriver: ((Recorder) -> any CaptureDriver)?
     var paused = false
     var starting = false
     var stopping = false
@@ -101,9 +103,9 @@ final class Studio {
         vocabulary.components(separatedBy: .newlines).map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
     }
 
-    init(root: URL = ModelStore.home, defaults: UserDefaults = .standard) {
+    init(root: URL = ModelStore.home, defaults: UserDefaults = .standard, modelStore: ModelStore? = nil) {
         library = Library(root: root)
-        let storage = ModelStore(root: root.appendingPathComponent("Models"))
+        let storage = modelStore ?? ModelStore(root: root.appendingPathComponent("Models"))
         store = storage
         primary = SpeechEngine(store: storage)
         quick = SpeechEngine(store: storage)

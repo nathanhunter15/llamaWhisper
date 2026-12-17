@@ -13,6 +13,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         Self.studio.onOpen?()
         Self.studio.importFiles(urls)
     }
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        if !flag { Self.studio.onOpen?() }
+        return true
+    }
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         let studio = Self.studio
@@ -164,6 +168,7 @@ struct LibraryWindow: View {
             Group {
                 switch dialog {
                 case .tools(let page): ToolsView(studio: studio, selection: page)
+                case .compare(let job): CompareView(studio: studio, job: job)
                 case .voice(let docID, let id): IdentifyVoice(studio: studio, docID: docID, id: id)
                 case .rename(let docID, let part): RenamePart(studio: studio, job: Job(doc: docID, part: part))
                 case .share(let docID, let ids): ExportView(studio: studio, docID: docID, parts: ids)

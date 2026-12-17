@@ -49,9 +49,11 @@ extension Studio {
         panel.allowsMultipleSelection = true
         panel.allowedContentTypes = [.audio, .movie, .audiovisualContent]
         panel.prompt = "Import"
-        panel.begin { [weak self] response in
+        let accept: (NSApplication.ModalResponse) -> Void = { [weak self] response in
             if response == .OK { self?.importFiles(panel.urls) }
         }
+        if let window = NSApp.mainWindow { panel.beginSheetModal(for: window, completionHandler: accept) }
+        else { panel.begin(completionHandler: accept) }
     }
     func importFiles(_ files: [URL]) {
         if loading { pendingFiles += files; return }

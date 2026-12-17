@@ -25,8 +25,15 @@ struct DocumentView: View {
                     }
                     HStack(spacing: 8) {
                         Text(doc.created.formatted(date: .abbreviated, time: .shortened))
-                        if let model = doc.chapters.first?.revision?.model ?? doc.chapters.first?.model,
-                           doc.chapters.allSatisfy({ ($0.revision?.model ?? $0.model) == model }) {
+                        if !multi, let part = doc.chapters.first {
+                            Text("·")
+                            if part.state == .recording {
+                                Text(part.model.name)
+                            } else {
+                                ChapterView(studio: studio, doc: doc, part: part, index: 0, multi: false).options
+                            }
+                        } else if let model = doc.chapters.first?.revision?.model ?? doc.chapters.first?.model,
+                                  doc.chapters.allSatisfy({ ($0.revision?.model ?? $0.model) == model }) {
                             Text("·"); Text(model.name)
                         }
                     }.font(.system(size: 12)).foregroundStyle(.secondary)
@@ -82,14 +89,14 @@ struct DocumentView: View {
                                 }
                             }
                         }
-                    }.disabled(doc.busy)
+                    }.disabled(doc.busy || doc.chapters.contains { $0.duration <= 0 })
                 }
                 Button("Show in Finder") { NSWorkspace.shared.open(studio.library.directory(doc.id)) }
                 Divider()
                 Button("Move to Trash", role: .destructive) { confirm = doc }.disabled(doc.busy)
             } label: { Image(systemName: "ellipsis").frame(width: 24, height: 24).contentShape(Rectangle()) }
             .menuIndicator(.hidden).menuStyle(.borderlessButton).fixedSize().help("More").accessibilityLabel("More")
-        }.frame(height: 54).padding(.horizontal, 24)
+        }.frame(height: 54).padding(.horizontal, 24).tint(.primary)
     }
 }
 
@@ -105,7 +112,7 @@ struct ChapterView: View {
     private var selected: Bool { studio.selectedParts.contains(part.id) }
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            if multi || !part.title.isEmpty || isLive || part.revision != nil {
+            if multi || !part.title.isEmpty || isLive || part.revisions.count > 1 {
                 HStack(spacing: 10) {
                     if studio.selecting {
                         Toggle("Select part \(index + 1)", isOn: Binding(get: { selected }, set: { on in
@@ -138,7 +145,7 @@ struct ChapterView: View {
                         if multi, part.revision != nil {
                             Glyph("doc.on.doc", "Copy this section", size: 13) { studio.copy(doc, parts: [part.id]) }
                         }
-                        if part.duration > 0 || part.revision != nil { options }
+                        if multi && (part.duration > 0 || part.revision != nil) { options }
                     }
                 }.frame(minHeight: 22)
             }
@@ -174,6 +181,9 @@ struct ChapterView: View {
                             studio.editPart(job) { $0.model = other }; studio.nextJob()
                         }
                     }
+                }
+                if studio.queue.contains(job) {
+                    Button("Stop waiting") { studio.cancelJob(job) }.buttonStyle(.link)
                 }
             } else { waiting("Waiting to transcribe…") }
         case .failed:
@@ -212,13 +222,16 @@ struct ChapterView: View {
                 Button("Play from here") { studio.player.seek(offset, in: doc, library: studio.library, play: true) }
             }
             Divider()
+            if part.revision != nil {
+                Button("Compare models…") { studio.dialog = .compare(job) }.disabled(part.busy)
+            }
             Menu("Transcribe again") {
                 ForEach(SpeechModel.transcribers.filter(studio.installed.contains)) { model in
                     Button(model.name) { studio.enqueue(job, model: model, separate: doc.kind == .recording && studio.separate) }
                 }
                 Divider()
                 Button("Manage models…") { studio.dialog = .tools(.models) }
-            }.disabled(part.busy)
+            }.disabled(part.busy || part.duration == 0)
             if doc.kind == .recording && studio.installed.contains(.speakers) {
                 Menu("Transcribe by speaker") {
                     Button("Detect automatically") { run(count: nil) }
@@ -227,16 +240,16 @@ struct ChapterView: View {
                     }
                     Divider()
                     Button("No speaker labels") { studio.enqueue(job, separate: false) }
-                }.disabled(part.busy)
+                }.disabled(part.busy || part.duration == 0)
             }
             Button("Show audio in Finder") {
                 NSWorkspace.shared.activateFileViewerSelecting([studio.library.audio(doc.id, part.id)])
             }
         } label: {
             if multi { Image(systemName: "ellipsis").frame(width: 22, height: 24).contentShape(Rectangle()) }
-            else { Label("Transcription", systemImage: "slider.horizontal.3").font(.callout) }
+            else { Text(part.revision?.model.name ?? part.model.name).font(.callout) }
         }.menuIndicator(multi ? .hidden : .visible).menuStyle(.borderlessButton).fixedSize()
-            .foregroundStyle(.secondary).help("Transcription options").accessibilityLabel("Transcription options")
+            .tint(.secondary).foregroundStyle(.secondary).help("Transcription options").accessibilityLabel("Transcription options")
     }
 
     func run(count: Int?) {
@@ -312,7 +325,7 @@ struct PassageView: View {
                     }
                 }
             } label: { Image(systemName: "ellipsis").frame(width: 20) }
-            .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().opacity(hover || editing ? 1 : 0)
+            .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().tint(.secondary).opacity(hover || editing ? 1 : 0)
             .accessibilityLabel("Passage options")
         }
         .padding(.vertical, 4).contentShape(Rectangle()).onHover { hover = $0 }

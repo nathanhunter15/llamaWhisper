@@ -79,7 +79,7 @@ struct Waveform: View {
                 let a = live ? peaks.count - bars + i : peaks.count * i / bars
                 let b = live ? a + 1 : max(a + 1, peaks.count * (i + 1) / bars)
                 let value = a >= 0 && b <= peaks.count ? (peaks[a..<b].max() ?? 0) : 0
-                let h = max(2, CGFloat(pow(max(0, value), 0.55)) * height)
+                let h = max(2, CGFloat(pow(max(0, value), live ? 0.55 : 0.9)) * height)
                 let rect = CGRect(x: CGFloat(i) * gap, y: mid - h / 2, width: live ? 2.25 : 1.9, height: h)
                 let tint: Color = live ? .coral : Double(i) < fraction * Double(bars) ? .coral : .secondary.opacity(0.53)
                 context.fill(Path(roundedRect: rect, cornerRadius: 1), with: .color(tint))
@@ -132,7 +132,7 @@ struct Playback: View {
                     Button("\(speed.formatted())×") { player.rate = Float(speed) }
                 }
             } label: { Text("\(player.rate.formatted())×").monospacedDigit().frame(minWidth: 28) }
-            .menuStyle(.borderlessButton).fixedSize().help("Playback speed")
+            .menuStyle(.borderlessButton).fixedSize().tint(.secondary).help("Playback speed")
         }
         .padding(.horizontal, 24).frame(height: 68)
         .task(id: doc.chapters.map(\.duration)) {

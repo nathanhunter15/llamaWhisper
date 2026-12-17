@@ -123,14 +123,22 @@ public final class Recorder: NSObject, AVCaptureAudioDataOutputSampleBufferDeleg
         super.init()
     }
 
+    func openSink(_ chapter: UUID) throws {
+        let writer = try ClipSink(library: library, document: document, chapter: chapter, source: source)
+        queue.sync { sink = writer }
+    }
+
+    func receive(_ buffer: CMSampleBuffer, system: Bool) {
+        queue.sync { consume(buffer, isSystem: system) }
+    }
+
     public func start(_ chapter: UUID) async throws {
         if source != .system {
             guard await AVCaptureDevice.requestAccess(for: .audio) else {
                 throw AppError("Allow microphone access for llamaWhisper in System Settings → Privacy & Security → Microphone.")
             }
         }
-        let writer = try ClipSink(library: library, document: document, chapter: chapter, source: source)
-        queue.sync { sink = writer }
+        try openSink(chapter)
         if source == .mic {
             guard let device = AVCaptureDevice.default(for: .audio) else { throw AppError("Connect a microphone and try again.") }
             let session = AVCaptureSession()

@@ -64,7 +64,7 @@ struct SourceMenu: View {
             }
         } label: {
             Label(studio.source.label, systemImage: studio.source.icon).font(.callout)
-        }.menuStyle(.borderlessButton).fixedSize().foregroundStyle(.secondary).disabled(studio.live)
+        }.menuStyle(.borderlessButton).fixedSize().tint(.secondary).foregroundStyle(.secondary).disabled(studio.live)
     }
 }
 

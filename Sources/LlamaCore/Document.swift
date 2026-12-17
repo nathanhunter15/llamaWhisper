@@ -12,7 +12,7 @@ public enum CaptureSource: String, Codable, Sendable, CaseIterable, Identifiable
         switch self {
         case .mic: return "Microphone"
         case .system: return "Mac audio"
-        case .both: return "Microphone and Mac audio"
+        case .both: return "Mic + Mac audio"
         }
     }
     public var icon: String {

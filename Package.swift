@@ -19,7 +19,8 @@ let package = Package(
         ]),
         .executableTarget(name: "LlamaWhisper", dependencies: ["LlamaCore"]),
         .executableTarget(name: "LlamaBench", dependencies: ["LlamaCore"]),
-        .testTarget(name: "LlamaCoreTests", dependencies: ["LlamaCore"])
+        .testTarget(name: "LlamaCoreTests", dependencies: ["LlamaCore"]),
+        .testTarget(name: "LlamaWhisperTests", dependencies: ["LlamaWhisper", "LlamaCore"])
     ],
     swiftLanguageModes: [.v5]
 )

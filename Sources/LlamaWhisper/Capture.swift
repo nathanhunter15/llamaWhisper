@@ -2,6 +2,15 @@ import Foundation
 import AppKit
 import LlamaCore
 
+protocol CaptureDriver: AnyObject {
+    var document: UUID { get }
+    func start(_ chapter: UUID) async throws
+    func pause(_ value: Bool)
+    func checkpoint(_ next: UUID) throws -> Double
+    func stop() async throws -> Double
+}
+extension Recorder: CaptureDriver {}
+
 extension Studio {
     func beginDictation() {
         guard !live, !loading, quickJob == nil else { return }
@@ -38,7 +47,7 @@ extension Studio {
             selectDoc(doc)
             if !installed.contains(model) { download(model) }
         }
-        let capture = Recorder(library: library, document: doc.id, source: input) { [weak self] time, peak in
+        let device = Recorder(library: library, document: doc.id, source: input) { [weak self] time, peak in
             Task { @MainActor in
                 guard let self, self.recorder?.document == job.doc, !self.paused else { return }
                 self.levels.append(time, peak)
@@ -50,6 +59,7 @@ extension Studio {
                 self.issue("Recording stopped. \(error)")
             }
         }
+        let capture: any CaptureDriver = customDriver?(device) ?? device
         recorder = capture
         activity = ProcessInfo.processInfo.beginActivity(options: [.userInitiated, .idleSystemSleepDisabled], reason: "Recording audio")
         Task {
