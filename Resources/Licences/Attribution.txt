@@ -1,0 +1,37 @@
+llamaWhisper uses the following open source projects.
+
+FluidAudio, FluidInference, Apache-2.0
+https://github.com/FluidInference/FluidAudio
+Includes Fastcluster, VBx and other components. See FluidAudio/ for notices.
+
+WhisperKit and ArgmaxCore, Argmax, Inc., MIT
+https://github.com/argmaxinc/argmax-oss-swift
+
+The Qwen acoustic frontend, vocabulary, recogniser and Core ML engine in
+Sources/LlamaCore/Qwen come from AnySpeechRecognizer, Apache-2.0
+https://github.com/mattt/AnySpeechRecognizer/tree/9ad3ebae2fe2b86f0195d6b9f684469f05bb6ce1
+llamaWhisper passes Core ML errors directly through QwenInferenceEngine.swift.
+Other files in that folder are unchanged.
+
+Models download separately. Follow the corresponding model cards for terms and attribution.
+Parakeet TDT 0.6B v2 and v3 by NVIDIA. CC BY 4.0.
+https://creativecommons.org/licenses/by/4.0/
+https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3
+https://huggingface.co/nvidia/parakeet-tdt-0.6b-v2
+Converted to Core ML by FluidInference.
+https://huggingface.co/FluidInference/parakeet-tdt-0.6b-v3-coreml
+https://huggingface.co/FluidInference/parakeet-tdt-0.6b-v2-coreml
+
+Speaker diarization models converted by FluidInference.
+https://huggingface.co/FluidInference/speaker-diarization-coreml
+
+Whisper by OpenAI. Models converted by Argmax.
+https://github.com/openai/whisper
+https://huggingface.co/argmaxinc/whisperkit-coreml
+https://huggingface.co/openai/whisper-large-v3
+https://huggingface.co/openai/whisper-base
+
+Qwen3-ASR 1.7B by the Qwen team, Alibaba Cloud, Apache-2.0.
+https://huggingface.co/Qwen/Qwen3-ASR-1.7B-hf
+Converted by AnySpeechRecognizer. See the LICENSE and NOTICE files in the downloaded model.
+https://huggingface.co/mattt/qwen3-asr-1.7b-coreml

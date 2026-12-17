@@ -1,0 +1,249 @@
+import Foundation
+import CoreML
+import FluidAudio
+import WhisperKit
+
+public struct SpeechOptions: Sendable {
+    public var model: SpeechModel
+    public var separate: Bool
+    public var vocabulary: [String]
+    public var speakerCount: Int?
+    public init(model: SpeechModel, separate: Bool = false, vocabulary: [String] = [], speakerCount: Int? = nil) {
+        self.model = model; self.separate = separate; self.vocabulary = vocabulary; self.speakerCount = speakerCount
+    }
+}
+
+struct Turn: Equatable {
+    var id: String
+    var start: Double
+    var end: Double
+}
+
+struct TimedText {
+    let start: Double
+    let end: Double
+    let text: String
+    var space: Bool = true
+}
+
+struct SpeakerTimeline {
+    var turns: [Turn] = []
+    var embeddings: [String: [Float]] = [:]
+    var note: String?
+
+    /// Assign by overlap. Allow slight drift between the two models at word boundaries.
+    func speaker(from start: Double, to end: Double) -> String? {
+        let first = turns.partitionIndex { $0.start > end + 0.65 }
+        var best: (String, Double)?
+        var i = first
+        while i > 0 {
+            i -= 1
+            let turn = turns[i]
+            if turn.end < start - 0.65 && turn.start < start - 15 { break }
+            let overlap = min(end, turn.end) - max(start, turn.start)
+            guard overlap >= -0.65 else { continue }
+            if best == nil || best!.1 < overlap { best = (turn.id, overlap) }
+        }
+        return best?.0
+    }
+
+    func passages(_ words: [TimedText]) -> [Passage] {
+        var rows: [Passage] = []
+        for token in words {
+            let word = token.text.trimmingCharacters(in: .whitespacesAndNewlines)
+            if word.isEmpty { continue }
+            let who = speaker(from: token.start, to: token.end)
+            if let last = rows.last, last.speaker == who, token.start - last.end < 1.6,
+               token.start - last.start < 24, last.text.count < 400,
+               !(token.start - last.start > 10 && ".!?。！？".contains(last.text.last ?? " ")) {
+                let gap = token.space && !",.!?:;%…)]}".contains(word.first ?? " ") ? " " : ""
+                rows[rows.count - 1].text += gap + word
+                rows[rows.count - 1].end = max(token.end, last.end)
+            } else {
+                rows.append(Passage(word, start: token.start, end: token.end, speaker: who))
+            }
+        }
+        return rows
+    }
+
+    // Qwen returns clip-level timing. Decode turns separately instead of inventing word times.
+    func boundaries(from start: Double, to end: Double) -> [Double] {
+        var cuts = [start]
+        var last: Turn?
+        for turn in turns where turn.end > start && turn.start < end {
+            if let p = last, p.id != turn.id {
+                let middle = (p.end + turn.start) / 2
+                if middle - cuts.last! > 0.65 && end - middle > 0.65 { cuts.append(middle) }
+            }
+            last = turn
+        }
+        return cuts + [end]
+    }
+}
+
+extension Array {
+    fileprivate func partitionIndex(where test: (Element) -> Bool) -> Int {
+        var lo = 0, hi = count
+        while lo < hi {
+            let mid = (hi + lo) / 2
+            if test(self[mid]) { hi = mid } else { lo = mid + 1 }
+        }
+        return lo
+    }
+}
+
+/// One serial consumer per engine. A separate instance serves short dictations
+/// so an hour-long import never has to finish before the shortcut works.
+public actor SpeechEngine {
+    private let store: ModelStore
+    private var loaded: SpeechModel?
+    private var parakeet: AsrManager?
+    private var whisper: WhisperKit?
+    private var qwen: QwenRecognizer?
+    private var speakerModels: OfflineDiarizerModels?
+    private var busy = false
+    public init(store: ModelStore = ModelStore()) { self.store = store }
+
+    public func unload() {
+        guard !busy else { return }
+        loaded = nil; parakeet = nil; qwen = nil; whisper = nil; speakerModels = nil
+    }
+
+    private func load(_ model: SpeechModel) async throws {
+        guard store.installed(model) else { throw AppError("Download \(model.name) in Models, then try again.") }
+        guard loaded != model else { return }
+        loaded = nil; whisper = nil; parakeet = nil; qwen = nil
+        let dir = store.folder(model)
+        switch model {
+        case .parakeet, .english:
+            let weights = try AsrModels.loadLocal(from: dir, version: model == .parakeet ? .v3 : .v2)
+            parakeet = AsrManager(models: weights)
+        case .turbo, .large, .base:
+            whisper = try await WhisperKit(WhisperKitConfig(modelFolder: dir.path, tokenizerFolder: dir,
+                                                            verbose: false, prewarm: false, load: true, download: false))
+        case .qwen:
+            qwen = try QwenRecognizer(directory: dir)
+        case .speakers: throw AppError("Choose a transcription model.")
+        }
+        loaded = model
+    }
+
+    private func diarize(_ url: URL, count: Int?, progress: @escaping @Sendable (Double) -> Void) async throws -> SpeakerTimeline {
+        guard store.installed(.speakers) else { throw AppError("Download Speaker recognition in Models.") }
+        if speakerModels == nil {
+            let dir = store.folder(.speakers)
+            func part(_ name: String, _ cpu: Bool = false) throws -> MLModel {
+                let config = MLModelConfiguration()
+                config.computeUnits = cpu ? .cpuOnly : .all
+                return try MLModel(contentsOf: dir.appendingPathComponent(name + ".mlmodelc"), configuration: config)
+            }
+            struct Parameters: Decodable {
+                struct Tensor: Decodable { let data_base64: String }
+                let tensors: [String: Tensor]
+            }
+            let data = try Data(contentsOf: dir.appendingPathComponent("plda-parameters.json"))
+            let parameters = try JSONDecoder().decode(Parameters.self, from: data)
+            guard let encoded = parameters.tensors["psi"]?.data_base64, let bytes = Data(base64Encoded: encoded),
+                  !bytes.isEmpty, bytes.count % 4 == 0 else { throw AppError("The speaker data is damaged.") }
+            let psi = bytes.withUnsafeBytes { $0.bindMemory(to: Float.self).map(Double.init) }
+            speakerModels = try OfflineDiarizerModels(segmentationModel: part("Segmentation"), fbankModel: part("FBank", true),
+                                                       embeddingModel: part("Embedding"), pldaRhoModel: part("PldaRho"),
+                                                       pldaPsi: psi, compilationDuration: 0)
+        }
+        var config = OfflineDiarizerConfig.default
+        config.clustering.numSpeakers = count
+        config.postProcessing.exclusiveSegments = true
+        let manager = OfflineDiarizerManager(config: config)
+        manager.initialize(models: speakerModels!)
+        let result = try await manager.process(url) { n, total in
+            if total > 0 { progress(0.18 * Double(n) / Double(total)) }
+        }
+        let turns = result.segments.map { Turn(id: $0.speakerId, start: Double($0.startTimeSeconds), end: Double($0.endTimeSeconds)) }
+            .sorted { $0.start < $1.start }
+        return SpeakerTimeline(turns: turns, embeddings: result.speakerDatabase ?? [:])
+    }
+
+    public func transcribe(_ url: URL, options: SpeechOptions,
+                           progress: @escaping @Sendable (Double) -> Void = { _ in }) async throws -> SpeechOutput {
+        guard !busy else { throw AppError("The model is already transcribing another file.") }
+        busy = true
+        defer { busy = false }
+        try Task.checkCancellation()
+        try await load(options.model)
+        var timeline = SpeakerTimeline()
+        if options.separate {
+            do { timeline = try await diarize(url, count: options.speakerCount, progress: progress) }
+            catch {
+                try Task.checkCancellation()
+                timeline.note = "Couldn’t separate voices. " + error.localizedDescription
+            }
+        }
+        let startProgress = options.separate ? 0.20 : 0.0
+        progress(startProgress)
+        if let parakeet {
+            let terms = options.vocabulary.prefix(100).map { CustomVocabularyTerm(text: $0) }
+            await parakeet.setCustomVocabulary(options.model == .parakeet ? terms : [])
+        }
+        var passages: [Passage] = []
+        let seconds = qwen != nil ? 35 : whisper != nil ? 29 : 120
+        try await AudioFiles.windows(url, seconds: seconds) { samples, offset, fraction in
+            try Task.checkCancellation()
+            if samples.contains(where: { abs($0) > 0.0005 }) {
+                let lines = try await self.decode(samples, offset: offset, timeline: timeline)
+                passages.append(contentsOf: lines)
+            }
+            progress(startProgress + fraction * (1 - startProgress))
+        }
+        try Task.checkCancellation()
+        return SpeechOutput(Revision(model: options.model, passages: passages, note: timeline.note), embeddings: timeline.embeddings)
+    }
+
+    private func decode(_ samples: [Float], offset: Double, timeline: SpeakerTimeline) async throws -> [Passage] {
+        let duration = Double(samples.count) / 16000
+        let end = offset + duration
+        func timed(_ start: Double, _ finish: Double, _ text: String, space: Bool = true) -> TimedText {
+            let t = min(max(0, start), max(0, duration - 0.01))
+            return TimedText(start: t + offset, end: min(duration, max(t + 0.01, finish)) + offset, text: text, space: space)
+        }
+        if let parakeet {
+            var state = try TdtDecoderState()
+            var input = samples
+            if input.count < 16000 { input.append(contentsOf: repeatElement(0, count: 16000 - input.count)) }
+            let result = try await parakeet.transcribe(input, decoderState: &state)
+            let words = buildWordTimings(from: result.tokenTimings ?? [])
+            if !words.isEmpty { return timeline.passages(words.map { timed($0.startTime, $0.endTime, $0.word) }) }
+            return timeline.passages([timed(0, duration, result.text)])
+        }
+        if let whisper {
+            let settings = DecodingOptions(temperatureFallbackCount: 2, detectLanguage: true, skipSpecialTokens: true,
+                                           wordTimestamps: true, concurrentWorkerCount: 1)
+            let results: [TranscriptionResult] = try await whisper.transcribe(audioArray: samples, decodeOptions: settings)
+            var tokens: [TimedText] = []
+            for segment in results.flatMap(\.segments) {
+                if let words = segment.words, !words.isEmpty {
+                    for word in words {
+                        tokens.append(timed(Double(word.start), Double(word.end), word.word,
+                                            space: word.word.first?.isWhitespace == true))
+                    }
+                } else { tokens.append(timed(Double(segment.start), Double(segment.end), segment.text)) }
+            }
+            return timeline.passages(tokens)
+        }
+        if let qwen {
+            let cuts = timeline.boundaries(from: offset, to: end)
+            var rows: [Passage] = []
+            for (a, b) in zip(cuts, cuts.dropFirst()) {
+                try Task.checkCancellation()
+                let first = max(0, Int(((a - offset) * 16000).rounded()))
+                let last = min(samples.count, Int(((b - offset) * 16000).rounded()))
+                guard last > first else { continue }
+                let result = try autoreleasepool { try qwen.transcribe(Array(samples[first..<last])) }
+                if result.reachedContextLimit { throw AppError("Qwen reached its text limit. Try a shorter clip or another model.") }
+                let text = result.text.trimmingCharacters(in: .whitespacesAndNewlines)
+                if !text.isEmpty { rows.append(Passage(text, start: a, end: b, speaker: timeline.speaker(from: a, to: b))) }
+            }
+            return rows
+        }
+        throw AppError("No model is loaded.")
+    }
+}
