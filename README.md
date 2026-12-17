@@ -36,7 +36,7 @@ In **Dictations**, ⌘-click to pick individual entries or Shift-click for a ran
 
 ## Speaker names and privacy
 
-For meetings, download **Speaker recognition** under **Models**. Use **People → Add person** to record a short sample with permission. Turn on **Separate speakers** when recording. Check the suggested names before sharing a transcript.
+For meetings, download **Speaker recognition** under **Models**. Use **People → Add person** to record a short sample with permission. Once the model is installed, speaker matching is on by default for new recordings and imports. Switch it off under **People** or use **Separate speakers** for a single recording. Click a suggested name to confirm or correct it. If you see **Add to People**, you can save the speaker’s voice directly from the transcript with their permission. Check the suggested names before sharing a transcript.
 
 Models download from Hugging Face. Recordings, transcripts and saved voice profiles live in `~/Library/Application Support/llamaWhisper/`. Use **Settings → Show library in Finder** to locate the recordings. Keep a backup of anything important. Pasting or exporting text shares it with the destination you choose.
 

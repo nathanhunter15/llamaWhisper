@@ -187,7 +187,7 @@ struct LibraryWindow: View {
                 case .setup: FirstRunSetup(studio: studio)
                 case .tools(let page): ToolsView(studio: studio, selection: page)
                 case .compare(let job): CompareView(studio: studio, job: job)
-                case .voice(let docID, let id): IdentifyVoice(studio: studio, docID: docID, id: id)
+                case .voice(let docID, let id, let adding): IdentifyVoice(studio: studio, docID: docID, id: id, adding: adding)
                 case .rename(let docID, let part): RenamePart(studio: studio, job: Job(doc: docID, part: part))
                 case .share(let docID, let ids): ExportView(studio: studio, docID: docID, parts: ids)
                 }

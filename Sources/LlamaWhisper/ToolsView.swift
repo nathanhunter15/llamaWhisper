@@ -184,7 +184,7 @@ struct ToolsView: View {
             VStack(spacing: 14) {
                 Image(systemName: "person.wave.2").font(.system(size: 34, weight: .light)).foregroundStyle(.secondary)
                 Text("Recognise a voice").font(.title2.weight(.semibold))
-                Text("Record a short sample or name a speaker in a transcript. Turn on Separate speakers to see name suggestions in future recordings.")
+                Text("Record a short sample or choose Add to People beside a speaker in a transcript.")
                     .multilineTextAlignment(.center).foregroundStyle(.secondary).frame(maxWidth: 325)
                     .fixedSize(horizontal: false, vertical: true).lineSpacing(2)
                 addPerson
@@ -209,8 +209,10 @@ struct ToolsView: View {
                         }.padding(.vertical, 8)
                     }
                 }
-                Text("Turn on Separate speakers to see name suggestions.").font(.callout)
-                    .foregroundStyle(.secondary).padding(14)
+                if studio.installed.contains(.speakers) {
+                    Toggle("Match voices in new recordings and imports", isOn: $studio.separate)
+                        .font(.callout).padding(14)
+                }
             }
         }
     }
@@ -220,6 +222,7 @@ struct IdentifyVoice: View {
     let studio: Studio
     let docID: UUID
     let id: String
+    var adding = false
     @State private var name = ""
     @State private var remember = false
     @State private var known: UUID?
@@ -228,8 +231,8 @@ struct IdentifyVoice: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 18) {
             if let person = doc?.participant(id) {
-                Text("Who’s speaking?").font(.title2.weight(.semibold))
-                if !studio.voices.isEmpty {
+                Text(adding ? "Add to People" : "Who’s speaking?").font(.title2.weight(.semibold))
+                if !adding && !studio.voices.isEmpty {
                     Picker("Saved voice", selection: $known) {
                         Text("Enter a name").tag(nil as UUID?)
                         ForEach(studio.voices) { voice in Text(voice.name).tag(Optional(voice.id)) }
@@ -238,15 +241,24 @@ struct IdentifyVoice: View {
                     }
                 }
                 TextField("Name", text: $name).disabled(known != nil)
+                let duplicate = (adding || remember) && known == nil && studio.voices.contains {
+                    $0.name.localizedCaseInsensitiveCompare(name.trimmingCharacters(in: .whitespacesAndNewlines)) == .orderedSame
+                }
+                if duplicate {
+                    Text("That name is already in People. Choose a different name or select the existing voice from the speaker label.")
+                        .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                }
                 if !person.vector.isEmpty {
-                    Toggle(known == nil ? "Remember this voice" : "Add this sample to the saved voice", isOn: $remember)
-                    if remember {
+                    if !adding {
+                        Toggle(known == nil ? "Add to People" : "Add this sample to the saved voice", isOn: $remember)
+                    }
+                    if adding || remember {
                         Text("Only save a voice with permission. Its profile stays on this Mac until you remove it in People.")
                             .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                     }
                 }
                 HStack {
-                    if let doc, doc.participants.count > 1 {
+                    if !adding, let doc, doc.participants.count > 1 {
                         Menu("Merge with") {
                             ForEach(doc.participants.filter { $0.id != id }) { other in
                                 Button(other.label) {
@@ -258,13 +270,14 @@ struct IdentifyVoice: View {
                     }
                     Spacer()
                     Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
-                    Button("Save") {
+                    Button(adding ? "Add to People" : "Save") {
                         studio.identify(docID, person: person, name: name.trimmingCharacters(in: .whitespacesAndNewlines),
-                                        remember: remember, known: known)
+                                        remember: adding || remember, known: known)
                         dismiss()
-                    }.disabled(name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty).keyboardShortcut(.defaultAction)
+                    }.disabled(duplicate || name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty).keyboardShortcut(.defaultAction)
                 }
                 .onAppear {
+                    if adding { name = person.named ? person.label : ""; return }
                     let saved = studio.voices.first { $0.id == person.profileID } ?? person.suggestion(in: studio.voices)
                     known = saved?.id
                     name = saved?.name ?? (person.named ? person.label : "")

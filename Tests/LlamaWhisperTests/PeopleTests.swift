@@ -33,6 +33,14 @@ import Testing
     }
     #expect(suggestions.first == "first")
     #expect(suggestions.last == "second")
+    let matched = try await engine.transcribe(meeting, options: .init(model: .parakeet, separate: true, voices: restored))
+    let ids = Set(matched.revision.passages.compactMap(\.speaker))
+    #expect(ids.count == 2)
+    let profiles = ids.compactMap { id in
+        Participant(label: "", vector: matched.embeddings[id] ?? []).suggestion(in: restored)?.id
+    }
+    #expect(Set(profiles) == Set(restored.map(\.id)))
+    #expect(matched.revision.note == nil)
 }
 
 @Test @MainActor func enrollmentIsExplicitAndNeverCreatesARecording() throws {
@@ -55,4 +63,34 @@ import Testing
     #expect(try studio.library.load().documents.isEmpty)
     #expect(studio.saveVoiceList([]))
     #expect(try studio.library.loadVoices().isEmpty)
+}
+
+@Test @MainActor func memoDefaultsAndAddingAnUnknownSpeaker() throws {
+    let id = UUID().uuidString
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent(id)
+    let defaults = UserDefaults(suiteName: id)!
+    defer {
+        defaults.removePersistentDomain(forName: id)
+        try? FileManager.default.removeItem(at: root)
+    }
+    let studio = Studio(root: root, defaults: defaults)
+    studio.loading = false
+    studio.installed.insert(.speakers)
+    studio.separate = true
+    studio.prepareRecording(memo: true)
+    #expect(studio.draft?.separate == true)
+    studio.back()
+    studio.separate = false
+    studio.prepareRecording(memo: true)
+    #expect(studio.draft?.separate == false)
+    let speaker = Participant(label: "Speaker 1", vector: [0, 1])
+    var doc = Document(title: "", kind: .recording)
+    doc.participants = [speaker]
+    studio.documents = [doc]
+    #expect(studio.voices.isEmpty)
+    studio.identify(doc.id, person: speaker, name: "Host", remember: true, known: nil)
+    let saved = try #require(studio.library.loadVoices().first)
+    #expect(saved.name == "Host")
+    #expect(studio.documents.first?.participant(speaker.id)?.profileID == saved.id)
+    #expect(speaker.suggestion(in: [saved])?.id == saved.id)
 }

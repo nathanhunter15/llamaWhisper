@@ -165,12 +165,21 @@ public struct Document: Identifiable, Codable, Sendable, Equatable {
         for line in lines {
             guard let key = line.speaker, translation[key] == nil else { continue }
             let v = result.embeddings[key] ?? []
-            let candidates = participants.filter { !reserved.contains($0.id) }
+            let profile = result.matchedVoices[key]
+            let available = participants.filter { !reserved.contains($0.id) }
+            let candidates = available.filter { profile == nil || $0.profileID == nil || $0.profileID == profile }
                 .map { ($0.id, Voice.similarity(v, $0.vector)) }.sorted { $0.1 > $1.1 }
             let matched: String
-            if let best = candidates.first, best.1 >= 0.50,
+            if let profile, let known = available.first(where: { $0.profileID == profile }) {
+                matched = known.id
+            } else if let best = candidates.first, best.1 >= 0.50,
                candidates.count == 1 || best.1 - candidates[1].1 > 0.05 {
                 matched = best.0
+                // A new pass may have split a previously mixed speaker. Keep
+                // the clean sample for suggestions without training People.
+                if profile != nil, let i = participants.firstIndex(where: { $0.id == matched && !$0.named }) {
+                    participants[i].vector = v
+                }
             } else {
                 var number = 1
                 while participants.contains(where: { $0.label == "Speaker \(number)" }) { number += 1 }
@@ -194,8 +203,9 @@ public struct Document: Identifiable, Codable, Sendable, Equatable {
 public struct SpeechOutput: Sendable {
     public var revision: Revision
     public var embeddings: [String: [Float]]
-    public init(_ revision: Revision, embeddings: [String: [Float]] = [:]) {
-        self.revision = revision; self.embeddings = embeddings
+    public var matchedVoices: [String: UUID]
+    public init(_ revision: Revision, embeddings: [String: [Float]] = [:], matchedVoices: [String: UUID] = [:]) {
+        self.revision = revision; self.embeddings = embeddings; self.matchedVoices = matchedVoices
     }
 }
 

@@ -211,3 +211,47 @@ private func line(_ text: String, duration: Double = 3) -> Chapter {
     #expect(bytes.prefix(44) == WaveWriter.header(24000))
     #expect(bytes.dropFirst(44) == interrupted.dropFirst(44))
 }
+
+@Test func shortReplyBoundariesPreserveWordsAndUseWindowOffsets() {
+    let words = [
+        TimedText(start: 120.1, end: 121, text: "Ready?"),
+        TimedText(start: 121, end: 121.5, text: "Yes."),
+        TimedText(start: 121.6, end: 122, text: "Let's"),
+        TimedText(start: 122, end: 122.5, text: "begin.")
+    ]
+    let phrases = VoiceMatching.phrases(words, offset: 120, duration: 2.5)
+    #expect(phrases.map(\.words) == [0..<1, 1..<2, 2..<4])
+    #expect(phrases[1].time == 1..<1.5)
+    var timeline = SpeakerTimeline(turns: [Turn(id: "a", start: 120, end: 123)])
+    #expect(timeline.passages(words).count == 1)
+    timeline.wordSpeakers = [1: "b"]
+    let passages = timeline.passages(words)
+    #expect(passages.map(\.speaker) == ["a", "b", "a"])
+    #expect(passages.map(\.text) == ["Ready?", "Yes.", "Let's begin."])
+}
+
+@Test func matchingRejectsAmbiguousOrUnrelatedSpeech() {
+    let voices = [Voice(name: "Host", vector: [1, 0, 0]), Voice(name: "Guest", vector: [0, 1, 0])]
+    #expect(VoiceMatching.match([1, 1, 0], voices: voices, minimum: 0.52, margin: 0.12) == nil)
+    #expect(VoiceMatching.match([0, 0, 1], voices: voices, minimum: 0.52, margin: 0.12) == nil)
+    #expect(VoiceMatching.match([0, 1, 0], voices: voices, minimum: 0.52, margin: 0.12) == voices.last?.id)
+}
+
+@Test func newPassUsesCleanerVoiceWithoutChangingSavedNamesOrPreviousText() throws {
+    let a = Voice(name: "Host", vector: [1, 0]), b = Voice(name: "Guest", vector: [0, 1])
+    var doc = Document(title: "", kind: .recording)
+    doc.chapters = [line("Original")]
+    let prior = doc.chapters[0].revision
+    doc.participants = [Participant(label: "Speaker 1", vector: [1,1])]
+    let revision = Revision(model: .parakeet, passages: [
+        Passage("First", start: 0, end: 1, speaker: "one"),
+        Passage("Second", start: 1, end: 3, speaker: "two")
+    ])
+    let result = SpeechOutput(revision, embeddings: ["one": a.vector, "two": b.vector],
+                              matchedVoices: ["one": a.id, "two": b.id])
+    doc.integrate(result, chapterID: doc.chapters[0].id)
+    #expect(doc.chapters[0].revisions.first == prior)
+    #expect(doc.participants.count == 2)
+    #expect(doc.participants.compactMap { $0.suggestion(in: [a,b])?.id } == [a.id,b.id])
+    #expect(doc.participants.allSatisfy { !$0.named && $0.profileID == nil })
+}

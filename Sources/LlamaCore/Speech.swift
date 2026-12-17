@@ -8,7 +8,9 @@ public struct SpeechOptions: Sendable {
     public var separate: Bool
     public var vocabulary: [String]
     public var speakerCount: Int?
-    public init(model: SpeechModel, separate: Bool = false, vocabulary: [String] = [], speakerCount: Int? = nil) {
+    public var voices: [Voice]
+    public init(model: SpeechModel, separate: Bool = false, vocabulary: [String] = [], speakerCount: Int? = nil, voices: [Voice] = []) {
+        self.voices = voices
         self.model = model; self.separate = separate; self.vocabulary = vocabulary; self.speakerCount = speakerCount
     }
 }
@@ -30,6 +32,8 @@ struct SpeakerTimeline {
     var turns: [Turn] = []
     var embeddings: [String: [Float]] = [:]
     var note: String?
+    var wordSpeakers: [Int: String] = [:]
+    var matchedVoices: [String: UUID] = [:]
 
     /// Assign by overlap. Allow slight drift between the two models at word boundaries.
     func speaker(from start: Double, to end: Double) -> String? {
@@ -49,10 +53,10 @@ struct SpeakerTimeline {
 
     func passages(_ words: [TimedText]) -> [Passage] {
         var rows: [Passage] = []
-        for token in words {
+        for (index, token) in words.enumerated() {
             let word = token.text.trimmingCharacters(in: .whitespacesAndNewlines)
             if word.isEmpty { continue }
-            let who = speaker(from: token.start, to: token.end)
+            let who = wordSpeakers[index] ?? speaker(from: token.start, to: token.end)
             if let last = rows.last, last.speaker == who, token.start - last.end < 1.6,
                token.start - last.start < 24, last.text.count < 400,
                !(token.start - last.start > 10 && ".!?。！？".contains(last.text.last ?? " ")) {
@@ -214,16 +218,35 @@ public actor SpeechEngine {
         try await AudioFiles.windows(url, seconds: seconds) { samples, offset, fraction in
             try Task.checkCancellation()
             if samples.contains(where: { abs($0) > 0.0005 }) {
-                let lines = try await self.decode(samples, offset: offset, timeline: timeline)
-                passages.append(contentsOf: lines)
+                let words = try await self.decode(samples, offset: offset, timeline: timeline)
+                var window = timeline
+                if options.separate, options.voices.count >= 2, !timeline.turns.isEmpty, words.count > 1 {
+                    do {
+                        window = try await self.refineSpeakers(words, samples: samples, offset: offset,
+                                                               timeline: timeline, options: options)
+                        timeline.embeddings = window.embeddings
+                        timeline.matchedVoices = window.matchedVoices
+                    } catch {
+                        try Task.checkCancellation()
+                        timeline.note = "Couldn’t compare phrases with saved voices. " + error.localizedDescription
+                    }
+                }
+                passages.append(contentsOf: window.passages(words))
             }
             progress(startProgress + fraction * (1 - startProgress))
         }
         try Task.checkCancellation()
-        return SpeechOutput(Revision(model: options.model, passages: passages, note: timeline.note), embeddings: timeline.embeddings)
+        return SpeechOutput(Revision(model: options.model, passages: passages, note: timeline.note), embeddings: timeline.embeddings, matchedVoices: timeline.matchedVoices)
     }
 
-    private func decode(_ samples: [Float], offset: Double, timeline: SpeakerTimeline) async throws -> [Passage] {
+    private func refineSpeakers(_ words: [TimedText], samples: [Float], offset: Double,
+                                timeline: SpeakerTimeline, options: SpeechOptions) async throws -> SpeakerTimeline {
+        let manager = try speakerManager(count: options.speakerCount)
+        return try await VoiceMatching.refine(words, samples: samples, offset: offset,
+                                              timeline: timeline, options: options, manager: manager)
+    }
+
+    private func decode(_ samples: [Float], offset: Double, timeline: SpeakerTimeline) async throws -> [TimedText] {
         let duration = Double(samples.count) / 16000
         let end = offset + duration
         func timed(_ start: Double, _ finish: Double, _ text: String, space: Bool = true) -> TimedText {
@@ -236,8 +259,8 @@ public actor SpeechEngine {
             if input.count < 16000 { input.append(contentsOf: repeatElement(0, count: 16000 - input.count)) }
             let result = try await parakeet.transcribe(input, decoderState: &state)
             let words = buildWordTimings(from: result.tokenTimings ?? [])
-            if !words.isEmpty { return timeline.passages(words.map { timed($0.startTime, $0.endTime, $0.word) }) }
-            return timeline.passages([timed(0, duration, result.text)])
+            if !words.isEmpty { return words.map { timed($0.startTime, $0.endTime, $0.word) } }
+            return [timed(0, duration, result.text)]
         }
         if let whisper {
             let settings = DecodingOptions(temperatureFallbackCount: 2, detectLanguage: true, skipSpecialTokens: true,
@@ -252,11 +275,11 @@ public actor SpeechEngine {
                     }
                 } else { tokens.append(timed(Double(segment.start), Double(segment.end), segment.text)) }
             }
-            return timeline.passages(tokens)
+            return tokens
         }
         if let qwen {
             let cuts = timeline.boundaries(from: offset, to: end)
-            var rows: [Passage] = []
+            var rows: [TimedText] = []
             for (a, b) in zip(cuts, cuts.dropFirst()) {
                 try Task.checkCancellation()
                 let first = max(0, Int(((a - offset) * 16000).rounded()))
@@ -265,7 +288,7 @@ public actor SpeechEngine {
                 let result = try autoreleasepool { try qwen.transcribe(Array(samples[first..<last])) }
                 if result.reachedContextLimit { throw AppError("Qwen reached its text limit. Try a shorter clip or another model.") }
                 let text = result.text.trimmingCharacters(in: .whitespacesAndNewlines)
-                if !text.isEmpty { rows.append(Passage(text, start: a, end: b, speaker: timeline.speaker(from: a, to: b))) }
+                if !text.isEmpty { rows.append(TimedText(start: a, end: b, text: text)) }
             }
             return rows
         }

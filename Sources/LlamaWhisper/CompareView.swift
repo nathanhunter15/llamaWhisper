@@ -97,7 +97,7 @@ struct CompareView: View {
         let run = UUID()
         runID = run
         let file = studio.library.audio(job.doc, job.part)
-        let options = SpeechOptions(model: model, separate: part.separate, vocabulary: studio.terms, speakerCount: part.speakerCount)
+        let options = SpeechOptions(model: model, separate: part.separate, vocabulary: studio.terms, speakerCount: part.speakerCount, voices: studio.voices)
         running = Task {
             let engine = SpeechEngine(store: studio.store)
             defer { if run == runID { running = nil } }

@@ -7,11 +7,11 @@ import UniformTypeIdentifiers
 enum Page: String, Identifiable { case people, models, preferences, permissions; var id: Self { self } }
 enum Dialog: Identifiable {
     case setup
-    case voice(UUID, String), rename(UUID, UUID), share(UUID, Set<UUID>), tools(Page), compare(Job)
+    case voice(UUID, String, adding: Bool = false), rename(UUID, UUID), share(UUID, Set<UUID>), tools(Page), compare(Job)
     var id: String {
         switch self {
         case .setup: return "setup"
-        case .voice(_, let key): return key
+        case .voice(_, let key, let adding): return adding ? "add-" + key : key
         case .rename(_, let chapter): return chapter.uuidString
         case .share(let doc, _): return doc.uuidString
         case .tools(let page): return page.rawValue
@@ -205,7 +205,7 @@ final class Studio {
         guard !live, !loading, !sampling, quickJob == nil, draft == nil else { return }
         flush()
         player.stop()
-        draft = RecordingDraft(memo: memo, input: memo ? .mic : source, separate: !memo && separate)
+        draft = RecordingDraft(memo: memo, input: memo ? .mic : source, separate: separate && installed.contains(.speakers))
     }
     func startDraft() {
         guard let draft else { return }

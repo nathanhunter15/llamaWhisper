@@ -111,7 +111,7 @@ extension Studio {
         currentJob = job
         editPart(job) { $0.state = .working }
         progress[job.part] = 0
-        let options = SpeechOptions(model: part.model, separate: part.separate, vocabulary: terms, speakerCount: part.speakerCount)
+        let options = SpeechOptions(model: part.model, separate: part.separate, vocabulary: terms, speakerCount: part.speakerCount, voices: voices)
         let file = library.audio(job.doc, job.part)
         jobTask = Task {
             defer {

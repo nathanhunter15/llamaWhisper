@@ -307,6 +307,10 @@ struct PassageView: View {
                         if let match = speaker.suggestion(in: studio.voices) {
                             Button("Is this \(match.name)?") { studio.dialog = .voice(doc.id, speaker.id) }
                                 .buttonStyle(.link).font(.callout)
+                        } else if speaker.profileID == nil, !speaker.vector.isEmpty,
+                                  revisionFirstAppearance(speaker.id) {
+                            Button("Add to People") { studio.dialog = .voice(doc.id, speaker.id, adding: true) }
+                                .buttonStyle(.link).font(.callout)
                         }
                     }
                 }
@@ -339,6 +343,10 @@ struct PassageView: View {
             .accessibilityLabel("Passage options")
         }
         .padding(.vertical, 4).contentShape(Rectangle()).onHover { hover = $0 }
+    }
+
+    private func revisionFirstAppearance(_ id: String) -> Bool {
+        doc.chapters.first { $0.id == job.part }?.revision?.passages.first { $0.speaker == id }?.id == row.id
     }
 
     private func speakerColor(_ speaker: Participant) -> Color {
