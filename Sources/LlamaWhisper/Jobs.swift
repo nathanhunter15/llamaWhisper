@@ -159,10 +159,17 @@ extension Studio {
                 if clipboardOnly {
                     PasteTarget.copy(text)
                     hud.message("Copied")
-                } else if target?.paste(text) == true {
-                    hud.close()
                 } else {
-                    hud.message("Saved in Dictations")
+                    switch target?.paste(text) {
+                    case .pasted: hud.close()
+                    case .needsAccess:
+                        trusted = false
+                        hud.message("Allow Accessibility to paste")
+                    case .changedFocus, .failed:
+                        hud.message("Saved in Dictations")
+                    case nil:
+                        hud.close()
+                    }
                 }
             } catch { fail(job, error); hud.message("Check Dictations") }
         }
@@ -171,7 +178,7 @@ extension Studio {
     func pasteLast() {
         guard let doc = documents.first(where: { $0.kind == .dictation && !$0.text.isEmpty }) else { return }
         let text = doc.text.replacingOccurrences(of: "\n", with: " ")
-        if clipboardOnly || PasteTarget()?.paste(text) != true { PasteTarget.copy(text); hud.message("Copied") }
+        if clipboardOnly || PasteTarget()?.paste(text) != .pasted { PasteTarget.copy(text); hud.message("Copied") }
     }
 }
 

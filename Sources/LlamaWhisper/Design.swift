@@ -68,55 +68,6 @@ struct SourceMenu: View {
     }
 }
 
-@MainActor
-final class DictationHUD {
-    private var panel: NSPanel?
-    private var closing: Task<Void, Never>?
-    private func present<V: View>(_ view: V, width: CGFloat = 160) {
-        closing?.cancel()
-        let screen = NSScreen.screens.first(where: { NSMouseInRect(NSEvent.mouseLocation, $0.frame, false) }) ?? NSScreen.main
-        guard let screen else { return }
-        let rect = NSRect(x: screen.visibleFrame.midX - width / 2, y: screen.visibleFrame.minY + 34, width: width, height: 48)
-        let window = panel ?? NSPanel(contentRect: rect, styleMask: [.borderless, .nonactivatingPanel],
-                                      backing: .buffered, defer: false)
-        window.isFloatingPanel = true
-        window.level = .statusBar
-        window.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle]
-        window.isOpaque = false; window.backgroundColor = .clear
-        window.ignoresMouseEvents = true; window.hidesOnDeactivate = false
-        window.hasShadow = true; window.isReleasedWhenClosed = false
-        window.contentView = NSHostingView(rootView: view.foregroundStyle(.white)
-            .frame(width: width, height: 48).background(Color(white: 0.11).opacity(0.96), in: Capsule())
-            .overlay(Capsule().stroke(.white.opacity(0.15))))
-        window.setFrame(rect, display: true)
-        window.orderFrontRegardless()
-        panel = window
-    }
-    func show(_ levels: Levels) { present(HUDMeter(levels: levels), width: 192) }
-    func processing() {
-        present(HStack { ProgressView().controlSize(.small).colorScheme(.dark); Text("Transcribing…") })
-    }
-    func close() { closing?.cancel(); panel?.orderOut(nil) }
-    func message(_ text: String) {
-        present(Text(text).lineLimit(2).multilineTextAlignment(.center).padding(.horizontal, 12), width: 212)
-        closing = Task {
-            do { try await Task.sleep(for: .seconds(2)) } catch { return }
-            panel?.orderOut(nil)
-        }
-    }
-}
-
-struct HUDMeter: View {
-    let levels: Levels
-    var body: some View {
-        HStack(spacing: 10) {
-            Circle().fill(.red).frame(width: 8, height: 8)
-            Waveform(peaks: levels.samples, live: true).frame(width: 86, height: 24)
-            Text(clockText(levels.seconds)).font(.callout.monospacedDigit())
-        }
-    }
-}
-
 struct RecordingBar: View {
     let studio: Studio
     var body: some View {

@@ -19,7 +19,7 @@ extension Studio {
             onOpen?(); dialog = .tools(.models)
             return
         }
-        target = PasteTarget()
+        target = PasteTarget(prepareEditor: true)
         begin(.dictation)
     }
     func begin(_ kind: LibraryKind, input override: CaptureSource? = nil, speakers: Bool? = nil) {
@@ -44,7 +44,7 @@ extension Studio {
         if dictation {
             quickJob = job
             if fromHome && target == nil { selectDoc(doc) }
-            else { hud.show(levels) }
+            else { hud.show(levels, beside: target?.indicatorAnchor) }
         } else {
             selectDoc(doc)
             if !installed.contains(model) { download(model) }
@@ -126,6 +126,9 @@ extension Studio {
     }
     func finish(cancel: Bool = false) {
         guard let capture = recorder, !stopping else { return }
+        // The second tap chooses the destination. Do this before the audio and
+        // model work, including when the microphone is still starting up.
+        if isDictating, target != nil, !pendingStop, !cancel { target = PasteTarget() }
         if starting { pendingStop = true; cancelling = cancel; return }
         guard let doc = documents.first(where: { $0.id == capture.document }), let part = doc.chapters.last else { return }
         let job = Job(doc: doc.id, part: part.id)
