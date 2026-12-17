@@ -7,34 +7,43 @@ final class DictationHUD {
     private var panel: NSPanel?
     private var anchor: CGRect?
     private var closing: Task<Void, Never>?
+    private var tracking: Task<Void, Never>?
 
     static func frame(beside anchor: CGRect, size: CGSize, visible: CGRect) -> CGRect {
         let bounds = visible.insetBy(dx: 5, dy: 5)
-        let right = anchor.maxX + 9
-        let left = anchor.minX - 9 - size.width
-        var x = right
+        var x = anchor.minX - 5 - size.width
         var y = anchor.midY - size.height / 2
-        if right + size.width > bounds.maxX {
-            if left >= bounds.minX { x = left }
-            else {
-                x = anchor.maxX - size.width
-                y = anchor.minY - 6 - size.height
-                if y < bounds.minY { y = anchor.maxY + 6 }
-            }
+        // At the edge of a display keep the meter near the start of the line.
+        // Jumping to the far side of a wide editor can put it a screen away.
+        if x < bounds.minX {
+            x = anchor.minX
+            y = anchor.minY - 4 - size.height
+            if y < bounds.minY { y = anchor.maxY + 4 }
         }
         return CGRect(x: max(bounds.minX, min(x, bounds.maxX - size.width)).rounded(),
                       y: max(bounds.minY, min(y, bounds.maxY - size.height)).rounded(),
                       width: size.width, height: size.height)
     }
 
+    private func placement(_ size: CGSize) -> CGRect? {
+        if let anchor {
+            let leading = CGPoint(x: anchor.minX, y: anchor.midY)
+            if let screen = NSScreen.screens.first(where: { $0.frame.contains(leading) }) {
+                return Self.frame(beside: anchor, size: size, visible: screen.visibleFrame)
+            }
+        }
+        // A few editors report no text geometry. Keep a fixed fallback rather
+        // than following an unrelated mouse pointer.
+        guard let screen = NSScreen.main ?? NSScreen.screens.first else { return nil }
+        let visible = screen.visibleFrame
+        return CGRect(x: visible.minX + 18, y: visible.minY + 18, width: size.width, height: size.height)
+    }
+
     private func present<V: View>(_ view: V, size: CGSize = DictationHUD.size) {
         closing?.cancel()
-        let mouse = NSEvent.mouseLocation
-        let near = anchor ?? CGRect(x: mouse.x, y: mouse.y - 12, width: 6, height: 1)
-        let center = CGPoint(x: near.midX, y: near.midY)
-        guard let screen = NSScreen.screens.first(where: { $0.frame.contains(center) })
-                ?? NSScreen.screens.first(where: { $0.frame.contains(mouse) }) ?? NSScreen.main else { return }
-        let rect = Self.frame(beside: near, size: size, visible: screen.visibleFrame)
+        tracking?.cancel()
+        tracking = nil
+        guard let rect = placement(size) else { return }
         let window = panel ?? NSPanel(contentRect: rect, styleMask: [.borderless, .nonactivatingPanel],
                                       backing: .buffered, defer: false)
         window.isFloatingPanel = true
@@ -53,13 +62,30 @@ final class DictationHUD {
     }
 
     func show(_ levels: Levels, beside rect: CGRect?) {
-        anchor = rect ?? CGRect(origin: NSEvent.mouseLocation, size: .zero).offsetBy(dx: 6, dy: -12)
+        anchor = rect
         present(HUDMeter(levels: levels))
+        // A web editor may expose its caret shortly after it gains focus.
+        // Also follow keyboard navigation, scrolling and clicks during capture.
+        tracking = Task { [weak self] in
+            while !Task.isCancelled {
+                do { try await Task.sleep(for: .milliseconds(200)) } catch { return }
+                guard let pid = NSWorkspace.shared.frontmostApplication?.processIdentifier,
+                      let location = await PasteTarget.readIndicatorBounds(pid: pid),
+                      !Task.isCancelled, let self,
+                      pid == NSWorkspace.shared.frontmostApplication?.processIdentifier else { continue }
+                self.anchor = PasteTarget.screenRect(location)
+                if let frame = self.placement(Self.size), frame != self.panel?.frame {
+                    self.panel?.setFrame(frame, display: true)
+                }
+            }
+        }
     }
     func processing() {
         present(ProgressView().controlSize(.mini).colorScheme(.dark).accessibilityLabel("Transcribing"))
     }
     func close() {
+        tracking?.cancel()
+        tracking = nil
         closing?.cancel()
         anchor = nil
         panel?.orderOut(nil)

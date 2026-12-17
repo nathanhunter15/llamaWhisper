@@ -22,7 +22,7 @@ private extension AXUIElement {
         return withUnsafeMutablePointer(to: &output) { AXValueGetValue(value, type, $0) }
     }
 
-    var cursorBounds: CGRect? {
+    var caretBounds: CGRect? {
         var selection = CFRange()
         guard read(value(kAXSelectedTextRangeAttribute), as: .cfRange, into: &selection),
               selection.location >= 0 else { return nil }
@@ -32,7 +32,8 @@ private extension AXUIElement {
         var rect = CGRect.zero
         guard AXUIElementCopyParameterizedAttributeValue(self, kAXBoundsForRangeParameterizedAttribute as CFString,
                                                         range, &result) == .success,
-              read(result, as: .cgRect, into: &rect), rect.height > 0, rect.height < 128 else { return nil }
+              read(result, as: .cgRect, into: &rect), rect.height > 0, rect.height < 128,
+              rect.width >= 0, rect.width < 64, rect.minX.isFinite, rect.minY.isFinite else { return nil }
         return rect
     }
 
@@ -41,7 +42,11 @@ private extension AXUIElement {
         var size = CGSize.zero
         guard read(value(kAXPositionAttribute), as: .cgPoint, into: &origin),
               read(value(kAXSizeAttribute), as: .cgSize, into: &size),
-              size.width > 0, size.height > 0, size.height < 320 else { return nil }
+              size.width > 0, size.height > 0 else { return nil }
+        if size.height >= 320 {
+            let role = value(kAXRoleAttribute) as? String
+            guard role == kAXTextAreaRole || role == kAXTextFieldRole else { return nil }
+        }
         return CGRect(origin: origin, size: size)
     }
 }
@@ -72,9 +77,25 @@ struct PasteTarget {
     }
 
     var indicatorAnchor: NSRect? {
-        guard !secure, let field, let top = NSScreen.screens.first?.frame.maxY,
-              let rect = field.cursorBounds ?? field.fieldBounds else { return nil }
+        guard !secure, let field, let rect = field.caretBounds ?? field.fieldBounds else { return nil }
+        return Self.screenRect(rect)
+    }
+
+    static func screenRect(_ rect: CGRect) -> NSRect? {
+        guard let top = NSScreen.screens.first?.frame.maxY else { return nil }
         return NSRect(x: rect.minX, y: top - rect.maxY, width: rect.width, height: rect.height)
+    }
+
+    // Keep cross-process geometry requests off the UI thread. No text is read.
+    nonisolated static func readIndicatorBounds(pid: pid_t) async -> CGRect? {
+        guard !IsSecureEventInputEnabled(), AXIsProcessTrusted() else { return nil }
+        let app = AXUIElementCreateApplication(pid)
+        AXUIElementSetMessagingTimeout(app, 0.08)
+        guard let field = app.element(kAXFocusedUIElementAttribute)
+            ?? app.element(kAXFocusedWindowAttribute)?.element(kAXFocusedUIElementAttribute) else { return nil }
+        AXUIElementSetMessagingTimeout(field, 0.08)
+        guard field.value(kAXSubroleAttribute) as? String != kAXSecureTextFieldSubrole else { return nil }
+        return field.caretBounds ?? field.fieldBounds
     }
 
     static func copy(_ text: String) {

@@ -13,11 +13,25 @@ import LlamaCore
     #expect(speech.allSatisfy { $0 < size.height })
     let display = CGRect(x: -1024, y: 40, width: 1024, height: 740)
     let caret = CGRect(x: -500, y: 300, width: 0, height: 16)
-    let right = DictationHUD.frame(beside: caret, size: size, visible: display)
-    #expect(right.minX > caret.maxX && right.midY == caret.midY)
+    let meter = DictationHUD.frame(beside: caret, size: size, visible: display)
+    #expect(meter.maxX == caret.minX - 5 && meter.midY == caret.midY)
     let edge = CGRect(x: -3, y: 40, width: 0, height: 16)
     let left = DictationHUD.frame(beside: edge, size: size, visible: display)
     #expect(left.maxX < edge.minX && display.contains(left))
+}
+
+@Test @MainActor func meterStaysNearTheLeftEdgeOfAChatBox() {
+    let screen = CGRect(x: 0, y: 40, width: 1440, height: 840)
+    let size = DictationHUD.size
+    let box = CGRect(x: 220, y: 102, width: 980, height: 60)
+    let meter = DictationHUD.frame(beside: box, size: size, visible: screen)
+    #expect(meter.maxX == box.minX - 5 && meter.midY == box.midY)
+    for y: CGFloat in [40, 150, 820] {
+        let wide = CGRect(x: 10, y: y, width: 1420, height: 60)
+        let edge = DictationHUD.frame(beside: wide, size: size, visible: screen)
+        #expect(screen.contains(edge) && !edge.intersects(wide))
+        #expect(edge.minX == wide.minX)
+    }
 }
 
 @Test @MainActor func pasteStaysInTheSelectedEditor() {
