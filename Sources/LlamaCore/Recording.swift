@@ -70,10 +70,6 @@ final class Resampler {
         let count = CMSampleBufferGetNumSamples(sample)
         guard count > 0, let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(count))
         else { return [] }
-        buffer.frameLength = AVAudioFrameCount(count)
-        guard CMSampleBufferCopyPCMDataIntoAudioBufferList(sample, at: 0, frameCount: Int32(count),
-                                                         into: buffer.mutableAudioBufferList) == noErr
-        else { throw AppError("Couldn’t read audio from this device.") }
         if converter?.inputFormat != format {
             converter = AVAudioConverter(from: format, to: target)
             converter?.primeMethod = .none
@@ -82,13 +78,24 @@ final class Resampler {
         guard let converter, let output = AVAudioPCMBuffer(pcmFormat: target,
                     frameCapacity: AVAudioFrameCount(ceil(Double(count) * 16000 / format.sampleRate)) + 64)
         else { throw AppError("Couldn’t convert the microphone’s sample rate.") }
-        var supplied = false
+        // The converter may ask for only part of a capture buffer. For PCM
+        // each requested packet is one frame. Feed it the rest on later calls.
+        var offset = 0
+        var copyStatus: OSStatus = noErr
         var failure: NSError?
-        let status = converter.convert(to: output, error: &failure) { _, state in
-            if supplied { state.pointee = .noDataNow; return nil }
-            supplied = true
+        let status = converter.convert(to: output, error: &failure) { requested, state in
+            let frames = min(Int(requested), count - offset)
+            guard frames > 0 else { state.pointee = .noDataNow; return nil }
+            buffer.frameLength = AVAudioFrameCount(frames)
+            copyStatus = CMSampleBufferCopyPCMDataIntoAudioBufferList(sample, at: Int32(offset),
+                frameCount: Int32(frames), into: buffer.mutableAudioBufferList)
+            guard copyStatus == noErr else { state.pointee = .noDataNow; return nil }
+            offset += frames
             state.pointee = .haveData
             return buffer
+        }
+        guard copyStatus == noErr, offset == count else {
+            throw AppError("Couldn’t read the entire audio buffer from this device.")
         }
         if let failure { throw failure }
         guard status != .error, let data = output.int16ChannelData else {
