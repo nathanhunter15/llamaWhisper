@@ -2,7 +2,7 @@
 
 Record a meeting, transcribe a file or dictate directly into a text field. Speech recognition runs on your Mac. Once you’ve downloaded a model, you can work offline.
 
-**[Download llamaWhisper for Mac](https://github.com/nathanhunter15/llamaWhisper/releases/download/v0.1.0/llamaWhisper-0.1.0-macOS-arm64.zip)** · [Release notes and checksum](https://github.com/nathanhunter15/llamaWhisper/releases/tag/v0.1.0)
+**[Download llamaWhisper for Mac](https://github.com/nathanhunter15/llamaWhisper/releases/download/v0.1.2/llamaWhisper-0.1.2-macOS-arm64.zip)** · [Release notes and checksum](https://github.com/nathanhunter15/llamaWhisper/releases/tag/v0.1.2)
 
 Requires **Apple silicon** (M1 or newer) and **macOS 15 or later**. Check **Apple menu → About This Mac** if you’re unsure. Intel Macs aren’t supported.
 
@@ -12,7 +12,7 @@ Requires **Apple silicon** (M1 or newer) and **macOS 15 or later**. Check **Appl
 
 1. Download the app ZIP above. Double-click it if your browser hasn’t already unpacked it.
 2. Drag **llamaWhisper** into **Applications**. Open it from there.
-3. This first release has an ad hoc signature and hasn’t been notarized by Apple. If macOS says it can’t verify the developer, dismiss the alert. Only if you trust this download, go to **System Settings → Privacy & Security**, find llamaWhisper under **Security** and choose **Open Anyway**. Follow [Apple’s instructions](https://support.apple.com/en-us/102445). Stop if macOS reports malware or a damaged app.
+3. This release has an ad hoc signature and hasn’t been notarized by Apple. If macOS says it can’t verify the developer, dismiss the alert. Only if you trust this download, go to **System Settings → Privacy & Security**, find llamaWhisper under **Security** and choose **Open Anyway**. Follow [Apple’s instructions](https://support.apple.com/en-us/102445). Stop if macOS reports malware or a damaged app.
 
 ## Get your first transcript
 
