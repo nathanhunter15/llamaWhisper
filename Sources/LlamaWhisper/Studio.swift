@@ -4,11 +4,13 @@ import Observation
 import LlamaCore
 import UniformTypeIdentifiers
 
-enum Page: String, Identifiable { case people, models, preferences; var id: Self { self } }
+enum Page: String, Identifiable { case people, models, preferences, permissions; var id: Self { self } }
 enum Dialog: Identifiable {
+    case setup
     case voice(UUID, String), rename(UUID, UUID), share(UUID, Set<UUID>), tools(Page), compare(Job)
     var id: String {
         switch self {
+        case .setup: return "setup"
         case .voice(_, let key): return key
         case .rename(_, let chapter): return chapter.uuidString
         case .share(let doc, _): return doc.uuidString
@@ -153,6 +155,15 @@ final class Studio {
         }
     }
 
+    func offerSetup() {
+        guard !loading, atHome, !live, dialog == nil, problem == nil,
+              !defaults.bool(forKey: "hasSeenPermissionSetup") else { return }
+        dialog = .setup
+    }
+    func finishSetup() {
+        defaults.set(true, forKey: "hasSeenPermissionSetup")
+        dialog = nil
+    }
     func foreground() {
         let now = ShortcutMonitor.access
         if trusted != now { trusted = now; updateShortcut() }
@@ -161,7 +172,9 @@ final class Studio {
         shortcutConflict = !repeatShortcut.bind(enabled: repeatEnabled) { [weak self] in self?.pasteLast() }
     }
     func updateShortcut() {
-        monitor.configure(key: shortcut, hold: hold) { [weak self] action in
+        // Without global access a local Fn tap can start a recording that
+        // the next tap in another app cannot stop.
+        monitor.configure(key: trusted ? shortcut : .off, hold: hold) { [weak self] action in
             guard let self, !self.loading else { return }
             switch action {
             case .start: self.beginDictation()

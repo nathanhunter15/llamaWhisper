@@ -173,10 +173,12 @@ struct LibraryWindow: View {
             studio.onOpen = { openWindow(id: "library"); NSApp.activate(ignoringOtherApps: true) }
             studio.launch()
         }
+        .task(id: studio.loading) { studio.offerSetup() }
         .onDisappear { studio.flush(); studio.player.stop(); if !studio.live { studio.goHome() } }
         .sheet(item: $studio.dialog) { dialog in
             Group {
                 switch dialog {
+                case .setup: FirstRunSetup(studio: studio)
                 case .tools(let page): ToolsView(studio: studio, selection: page)
                 case .compare(let job): CompareView(studio: studio, job: job)
                 case .voice(let docID, let id): IdentifyVoice(studio: studio, docID: docID, id: id)

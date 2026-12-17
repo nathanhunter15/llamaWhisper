@@ -142,7 +142,7 @@ struct Welcome: View {
                     Text(studio.hold ? "Hold \(studio.shortcut.label) to dictate" : "Press \(studio.shortcut.label) to start and stop dictation")
                         .font(.title3.weight(.medium))
                     if !studio.trusted {
-                        Button("Set up access") { studio.dialog = .tools(.preferences) }.buttonStyle(SolidButton())
+                        Button("Set up access") { studio.dialog = .tools(.permissions) }.buttonStyle(SolidButton())
                     }
                 }
             } else {

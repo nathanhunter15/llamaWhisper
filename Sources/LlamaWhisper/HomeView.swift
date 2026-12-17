@@ -87,7 +87,7 @@ struct HomeView: View {
                                 studio.chooseFiles()
                             }
                             HomeCard(.dictation, "Dictation", dictationHint, compact: compact) {
-                                if configure { studio.dialog = .tools(.preferences) }
+                                if configure { studio.dialog = .tools(studio.shortcut == .off ? .preferences : .permissions) }
                                 else if !studio.installed.contains(studio.dictationModel) { studio.dialog = .tools(.models) }
                                 else { studio.begin(.dictation) }
                             }.disabled(busy)

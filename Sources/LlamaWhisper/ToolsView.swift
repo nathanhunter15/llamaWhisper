@@ -14,15 +14,17 @@ struct ToolsView: View {
             HStack {
                 Picker("Settings", selection: $selection) {
                     Text("Settings").tag(Page.preferences)
+                    Text("Permissions").tag(Page.permissions)
                     Text("People").tag(Page.people)
                     Text("Models").tag(Page.models)
-                }.labelsHidden().pickerStyle(.segmented).frame(width: 310)
+                }.labelsHidden().pickerStyle(.segmented).frame(width: 388)
                 Spacer()
                 Button("Done") { dismiss() }.keyboardShortcut(.defaultAction)
             }.padding(.horizontal, 22).frame(height: 60)
             Divider()
             switch selection {
             case .preferences: preferences
+            case .permissions: PermissionChecklist(studio: studio, firstRun: false)
             case .models: models
             case .people: people
             }
@@ -64,14 +66,7 @@ struct ToolsView: View {
                             .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                     }
                     if !studio.trusted {
-                        VStack(alignment: .leading, spacing: 8) {
-                            Text("Allow Accessibility access so the shortcut works in other apps and llamaWhisper can paste at the cursor.")
-                                .fixedSize(horizontal: false, vertical: true)
-                            HStack {
-                                Button("Allow access…") { ShortcutMonitor.requestAccess() }
-                                Button("Check again") { studio.foreground() }
-                            }
-                        }
+                        Button("Set up access for dictation…") { selection = .permissions }
                     }
                 }
                 Toggle("Copy to the clipboard instead of pasting", isOn: $studio.clipboardOnly)

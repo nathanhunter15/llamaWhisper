@@ -88,3 +88,32 @@ import LlamaCore
     #expect(editor.string == "Before " + text + " after")
     clipboard.restore()
 }
+
+@Test @MainActor func setupIsSkippableAndShownOnlyOnce() {
+    let suite = UUID().uuidString
+    let defaults = UserDefaults(suiteName: suite)!
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent(suite)
+    defer {
+        defaults.removePersistentDomain(forName: suite)
+        try? FileManager.default.removeItem(at: root)
+    }
+    let studio = Studio(root: root, defaults: defaults)
+    studio.offerSetup()
+    #expect(studio.dialog == nil)
+    studio.loading = false
+    studio.navigate(.recording)
+    studio.offerSetup()
+    #expect(studio.dialog == nil)
+    studio.goHome()
+    studio.offerSetup()
+    #expect(studio.dialog?.id == "setup")
+    studio.finishSetup()
+    #expect(studio.dialog == nil)
+    let reopened = Studio(root: root, defaults: defaults)
+    reopened.loading = false
+    reopened.offerSetup()
+    #expect(reopened.dialog == nil)
+    #expect(reopened.shortcut == .off)
+    #expect(Set(MacPermission.allCases.map(\.settingsURL)).count == 3)
+    #expect(MacPermission.allCases.allSatisfy { $0.settingsURL.scheme == "x-apple.systempreferences" })
+}
