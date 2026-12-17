@@ -9,7 +9,7 @@ struct HomeSidebar: View {
                 Image(nsImage: NSApp.applicationIconImage).resizable().frame(width: 36, height: 36)
                 Text("llamaWhisper").font(.system(size: 16, weight: .semibold))
             }.padding(.leading, 6).padding(.bottom, 22)
-            HomeLink("Home", "house.fill", active: true) { studio.goHome() }
+            HomeLink("Home", "house.fill", active: studio.draft == nil) { studio.goHome() }
             HomeLink("Recordings", "waveform") { studio.navigate(.recording) }
             HomeLink("Dictations", "keyboard") { studio.navigate(.dictation) }
             Divider().padding(.vertical, 12).padding(.horizontal, 10)
@@ -67,13 +67,13 @@ struct HomeView: View {
                     HStack {
                         Text("Home").font(.system(size: 28, weight: .semibold))
                         Spacer()
-                        modelMenu
+                        RecordingMenus(studio: studio)
                     }.padding(.bottom, 24)
                     if !studio.installed.contains(studio.model) { downloadRow }
                     Grid(horizontalSpacing: 14, verticalSpacing: 14) {
                         GridRow {
                             HomeCard(.memo, "Voice memo", "Record your microphone", compact: compact) {
-                                studio.begin(.recording, input: .mic, speakers: false)
+                                studio.prepareRecording(memo: true)
                             }.disabled(busy)
                             HomeCard(.meeting, "Meeting", "Choose audio sources", compact: compact) {
                                 meeting = true
@@ -120,19 +120,6 @@ struct HomeView: View {
             }
         }
     }
-    var modelMenu: some View {
-        Menu {
-            Picker("Recording model", selection: Bindable(studio).model) {
-                ForEach(SpeechModel.transcribers.filter(studio.installed.contains)) { item in
-                    Text(item.name).tag(item)
-                }
-            }.pickerStyle(.inline)
-            Divider()
-            Button("Manage models…") { studio.dialog = .tools(.models) }
-        } label: {
-            Label(studio.model.name, systemImage: "waveform")
-        }.menuStyle(.borderlessButton).fixedSize().tint(.secondary).help("Model for recordings and imports")
-    }
     var downloadRow: some View {
         VStack(alignment: .leading, spacing: 8) {
             if let progress = studio.downloads[studio.model] {
@@ -157,6 +144,7 @@ private struct MeetingSetup: View {
             Picker("Audio", selection: $source) {
                 ForEach(CaptureSource.allCases) { item in Text(item.label).tag(item) }
             }.pickerStyle(.radioGroup).labelsHidden()
+            if source != .system { MicrophoneMenu(studio: studio, maxWidth: 206) }
             if studio.installed.contains(.speakers) {
                 Toggle("Separate speakers", isOn: $separate)
             } else {
@@ -213,5 +201,22 @@ private struct RecentRow: View {
                 Button("Move to Trash", role: .destructive) { confirm = doc }.disabled(doc.busy)
             }
         Divider()
+    }
+}
+
+struct RecordingModelMenu: View {
+    let studio: Studio
+    var body: some View {
+        Menu {
+            Picker("Recording model", selection: Bindable(studio).model) {
+                ForEach(SpeechModel.transcribers.filter(studio.installed.contains)) { item in
+                    Text(item.name).tag(item)
+                }
+            }.pickerStyle(.inline)
+            Divider()
+            Button("Manage models…") { studio.dialog = .tools(.models) }
+        } label: {
+            Label(studio.model.name, systemImage: "waveform")
+        }.menuStyle(.borderlessButton).fixedSize().tint(.secondary).help("Model for recordings and imports")
     }
 }

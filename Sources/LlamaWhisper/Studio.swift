@@ -43,6 +43,9 @@ final class Studio {
     let store: ModelStore
     let primary: SpeechEngine
     let quick: SpeechEngine
+    let microphones: Microphones
+    var draft: RecordingDraft?
+    var sampling = false
     let monitor = ShortcutMonitor()
     let repeatShortcut = RepeatShortcut()
     var shortcutConflict = false
@@ -117,6 +120,7 @@ final class Studio {
         primary = SpeechEngine(store: storage)
         quick = SpeechEngine(store: storage)
         self.defaults = defaults
+        microphones = Microphones(defaults: defaults)
         source = CaptureSource(rawValue: defaults.string(forKey: "source") ?? "") ?? .mic
         model = SpeechModel(rawValue: defaults.string(forKey: "model") ?? "") ?? .parakeet
         dictationModel = SpeechModel(rawValue: defaults.string(forKey: "dictationModel") ?? "") ?? .parakeet
@@ -165,6 +169,7 @@ final class Studio {
         dialog = nil
     }
     func foreground() {
+        microphones.refresh()
         let now = ShortcutMonitor.access
         if trusted != now { trusted = now; updateShortcut() }
     }
@@ -190,6 +195,19 @@ final class Studio {
             }
         }
     }
+    func prepareRecording(memo: Bool = false) {
+        guard !live, !loading, !sampling, quickJob == nil, draft == nil else { return }
+        flush()
+        player.stop()
+        draft = RecordingDraft(memo: memo, input: memo ? .mic : source, separate: !memo && separate)
+    }
+    func startDraft() {
+        guard let draft else { return }
+        begin(.recording, input: draft.input, speakers: draft.separate, title: draft.title)
+    }
+    func back() {
+        if draft != nil { draft = nil } else { goHome() }
+    }
     func goHome() {
         flush()
         show(nil)
@@ -197,6 +215,7 @@ final class Studio {
         atHome = true
     }
     func show(_ id: UUID?) {
+        draft = nil
         atHome = false
         if selected != id {
             player.stop()

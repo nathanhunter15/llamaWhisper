@@ -36,6 +36,10 @@ struct DocumentView: View {
                                   doc.chapters.allSatisfy({ ($0.revision?.model ?? $0.model) == model }) {
                             Text("·"); Text(model.name)
                         }
+                        if let mic = doc.microphoneName {
+                            Text("·")
+                            Label(mic, systemImage: "mic").lineLimit(1).help("Recorded with " + mic)
+                        }
                     }.font(.system(size: 12)).foregroundStyle(.secondary)
                         .padding(.bottom, 30)
                     ForEach(Array(doc.chapters.enumerated()), id: \.element.id) { index, part in
@@ -57,13 +61,15 @@ struct DocumentView: View {
                 Button("Select all") { studio.selectedParts = Set(doc.chapters.filter { $0.revision != nil }.map(\.id)) }
                     .buttonStyle(.link)
             } else if !studio.live {
-                Button { studio.begin(.recording) } label: {
+                Button { studio.prepareRecording() } label: {
                     HStack(spacing: 6) {
                         Circle().fill(Color.coral).frame(width: 11, height: 11)
                         Text("Record").fontWeight(.medium)
                     }.padding(.horizontal, 11).frame(height: 28).background(Color.primary.opacity(0.055), in: Capsule())
                 }.buttonStyle(.plain).help("New recording (⌘N)")
-                SourceMenu(studio: studio)
+                MicrophoneMenu(studio: studio, maxWidth: 142)
+            } else {
+                MicrophoneMenu(studio: studio)
             }
             Spacer(minLength: 0)
             if multi && !studio.selecting {

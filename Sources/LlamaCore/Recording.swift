@@ -58,7 +58,7 @@ final class ClipSink {
     }
 }
 
-private final class Resampler {
+final class Resampler {
     let target = AVAudioFormat(commonFormat: .pcmFormatInt16, sampleRate: 16000, channels: 1, interleaved: true)!
     var converter: AVAudioConverter?
 
@@ -113,12 +113,14 @@ public final class Recorder: NSObject, AVCaptureAudioDataOutputSampleBufferDeleg
     private let library: Library
     public let document: UUID
     public let source: CaptureSource
+    public let microphoneID: String?
     private let meter: Meter
     private let failure: @Sendable (String) -> Void
 
-    public init(library: Library, document: UUID, source: CaptureSource, meter: @escaping Meter,
+    public init(library: Library, document: UUID, source: CaptureSource, microphoneID: String? = nil, meter: @escaping Meter,
                 failure: @escaping @Sendable (String) -> Void) {
         self.library = library; self.document = document; self.source = source
+        self.microphoneID = microphoneID
         self.meter = meter; self.failure = failure
         super.init()
     }
@@ -140,7 +142,7 @@ public final class Recorder: NSObject, AVCaptureAudioDataOutputSampleBufferDeleg
         }
         try openSink(chapter)
         if source == .mic {
-            guard let device = AVCaptureDevice.default(for: .audio) else { throw AppError("Connect a microphone and try again.") }
+            let device = try AudioInput.resolve(microphoneID)
             let session = AVCaptureSession()
             let input = try AVCaptureDeviceInput(device: device)
             let output = AVCaptureAudioDataOutput()
@@ -172,6 +174,7 @@ public final class Recorder: NSObject, AVCaptureAudioDataOutputSampleBufferDeleg
             config.minimumFrameInterval = CMTime(value: 1, timescale: 1)
             config.capturesAudio = true
             config.captureMicrophone = source == .both
+            if source == .both { config.microphoneCaptureDeviceID = try AudioInput.resolve(microphoneID).uniqueID }
             config.excludesCurrentProcessAudio = true
             config.channelCount = 1; config.sampleRate = 48000
             // Register audio sinks only. Never read, store or forward screen frames.

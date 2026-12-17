@@ -128,7 +128,7 @@ public actor SpeechEngine {
         loaded = model
     }
 
-    private func diarize(_ url: URL, count: Int?, progress: @escaping @Sendable (Double) -> Void) async throws -> SpeakerTimeline {
+    private func speakerManager(count: Int?) throws -> OfflineDiarizerManager {
         guard store.installed(.speakers) else { throw AppError("Download Speaker recognition in Models.") }
         if speakerModels == nil {
             let dir = store.folder(.speakers)
@@ -155,6 +155,31 @@ public actor SpeechEngine {
         config.postProcessing.exclusiveSegments = true
         let manager = OfflineDiarizerManager(config: config)
         manager.initialize(models: speakerModels!)
+        return manager
+    }
+
+    /// Extract the same representation used to label meetings, without
+    /// writing a sample or running a transcription model.
+    public func voiceSample(_ audio: [Float]) async throws -> [Float] {
+        guard !busy else { throw AppError("Speaker recognition is busy.") }
+        guard audio.count >= 5 * WaveWriter.rate else { throw AppError("Speak for a little longer and try again.") }
+        busy = true
+        defer { busy = false }
+        let manager = try speakerManager(count: nil)
+        let result = try await manager.process(audio: audio)
+        try Task.checkCancellation()
+        let ids = Set(result.segments.map(\.speakerId))
+        guard ids.count <= 1 else { throw AppError("I heard more than one voice. Try again with just one person speaking.") }
+        let seconds = result.segments.reduce(0.0) { $0 + Double($1.endTimeSeconds - $1.startTimeSeconds) }
+        guard seconds >= 4, let id = ids.first, let vector = result.speakerDatabase?[id],
+              !vector.isEmpty, vector.allSatisfy(\.isFinite), vector.contains(where: { $0 != 0 }) else {
+            throw AppError("Too little clear speech. Move closer to the microphone and try again.")
+        }
+        return Voice.unit(vector)
+    }
+
+    private func diarize(_ url: URL, count: Int?, progress: @escaping @Sendable (Double) -> Void) async throws -> SpeakerTimeline {
+        let manager = try speakerManager(count: count)
         let result = try await manager.process(url) { n, total in
             if total > 0 { progress(0.18 * Double(n) / Double(total)) }
         }

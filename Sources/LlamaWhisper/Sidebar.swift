@@ -29,9 +29,9 @@ struct Sidebar: View {
         VStack(spacing: 0) {
             HStack(spacing: 6) {
                 Spacer()
-                Glyph("house", "Home (⌘1)", size: 15) { studio.goHome() }
+                BackButton { studio.back() }
                 Glyph("square.and.arrow.down", "Import audio or video (⌘O)", size: 15) { studio.chooseFiles() }
-                Glyph("square.and.pencil", "New recording (⌘N)", size: 15) { studio.begin(.recording) }
+                Glyph("square.and.pencil", "New recording (⌘N)", size: 15) { studio.prepareRecording() }
                     .disabled(studio.live || studio.loading)
             }.padding(.horizontal, 13).frame(height: 52)
             Picker("Library", selection: Binding(get: { studio.tab }, set: { studio.navigate($0) })) {
@@ -162,7 +162,7 @@ struct Welcome: View {
                     }
                 } else {
                     HStack(spacing: 13) {
-                        Button { studio.begin(.recording) } label: {
+                        Button { studio.prepareRecording() } label: {
                             Label("Record", systemImage: "record.circle")
                         }.buttonStyle(SolidButton(recording: true)).disabled(studio.live)
                         Button { studio.chooseFiles() } label: {
@@ -172,7 +172,7 @@ struct Welcome: View {
                         }.buttonStyle(.plain)
                     }
                     Text("Or drop an audio or video file here").foregroundStyle(.secondary)
-                    SourceMenu(studio: studio).padding(.top, 8)
+                    RecordingMenus(studio: studio).padding(.top, 8)
                 }
             }
         }.frame(maxWidth: .infinity, maxHeight: .infinity)

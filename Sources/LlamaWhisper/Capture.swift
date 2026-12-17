@@ -13,7 +13,7 @@ extension Recorder: CaptureDriver {}
 
 extension Studio {
     func beginDictation() {
-        guard !live, !loading, quickJob == nil else { return }
+        guard !live, !sampling, !loading, quickJob == nil else { return }
         guard installed.contains(dictationModel) else {
             hud.message("Download a model first")
             onOpen?(); dialog = .tools(.models)
@@ -22,14 +22,23 @@ extension Studio {
         target = PasteTarget(prepareEditor: true)
         begin(.dictation)
     }
-    func begin(_ kind: LibraryKind, input override: CaptureSource? = nil, speakers: Bool? = nil) {
-        guard !live, !loading, quickJob == nil else { return }
+    func begin(_ kind: LibraryKind, input override: CaptureSource? = nil, speakers: Bool? = nil, title requestedTitle: String = "") {
+        guard !live, !sampling, !loading, quickJob == nil else { return }
         let dictation = kind == .dictation
         player.stop()
         let fromHome = atHome
         let input = dictation ? CaptureSource.mic : (override ?? source)
-        let title = dictation ? "Dictation" : ""
+        let pendingDraft = draft
+        let title = dictation ? "Dictation" : requestedTitle.trimmingCharacters(in: .whitespacesAndNewlines)
+        microphones.refresh()
+        let mic = input == .system ? nil : microphones.current
+        if input != .system && mic == nil && customDriver == nil {
+            issue("Microphone unavailable. Choose another microphone and try again.")
+            target = nil
+            return
+        }
         var doc = Document(title: title, kind: kind, source: input)
+        doc.microphoneName = mic?.name
         let part = Chapter(model: dictation ? dictationModel : model, separate: !dictation && (speakers ?? separate))
         doc.chapters = [part]
         let job = Job(doc: doc.id, part: part.id)
@@ -49,7 +58,7 @@ extension Studio {
             selectDoc(doc)
             if !installed.contains(model) { download(model) }
         }
-        let device = Recorder(library: library, document: doc.id, source: input) { [weak self] time, peak in
+        let device = Recorder(library: library, document: doc.id, source: input, microphoneID: mic?.id) { [weak self] time, peak in
             Task { @MainActor in
                 guard let self, self.recorder?.document == job.doc, !self.paused else { return }
                 self.levels.append(time, peak)
@@ -77,6 +86,7 @@ extension Studio {
                 if dictation { quickJob = nil; target = nil; hud.close() }
                 discard(job.doc)
                 if fromHome { goHome() }
+                if let pendingDraft, !dictation { draft = pendingDraft }
                 onOpen?()
                 issue(error.localizedDescription)
             }

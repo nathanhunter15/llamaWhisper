@@ -169,7 +169,16 @@ private func makeAudio(_ root: URL) throws -> URL {
     studio.launch()
     try await waitFor { !studio.loading }
     let audio = try makeAudio(root)
-    studio.begin(.recording, input: .mic, speakers: false)
+    studio.prepareRecording(memo: true)
+    #expect(!studio.live && studio.documents.isEmpty)
+    #expect(studio.draft?.input == .mic && studio.draft?.separate == false)
+    studio.draft?.title = "Unused"
+    studio.back()
+    #expect(studio.atHome && studio.draft == nil && studio.documents.isEmpty)
+    studio.prepareRecording(memo: true)
+    studio.draft?.title = "  Meeting notes  "
+    studio.startDraft()
+    #expect(studio.draft == nil && studio.selectedDoc?.title == "Meeting notes")
     try await waitFor { !studio.starting }
     let input = try #require(studio.recorder as? FileInput)
     #expect(studio.selectedDoc?.source == .mic)

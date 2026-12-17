@@ -121,6 +121,7 @@ public struct Document: Identifiable, Codable, Sendable, Equatable {
     public var created = Date()
     public var kind: LibraryKind
     public var source: CaptureSource?
+    public var microphoneName: String?
     public var chapters: [Chapter] = []
     public var participants: [Participant] = []
     public var duration: Double { chapters.reduce(0) { $0 + $1.duration } }

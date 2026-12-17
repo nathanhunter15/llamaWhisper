@@ -53,11 +53,13 @@ struct LlamaWhisperApp: App {
         .defaultSize(width: 1040, height: 700)
         .commands {
             CommandGroup(replacing: .newItem) {
+                Button("Back") { studio.back() }.keyboardShortcut("[")
+                    .disabled((studio.atHome && studio.draft == nil) || studio.dialog != nil)
                 Button("Home") { studio.onOpen?(); studio.goHome() }.keyboardShortcut("1")
                 Button("Recordings") { studio.onOpen?(); studio.navigate(.recording) }.keyboardShortcut("2")
                 Button("Dictations") { studio.onOpen?(); studio.navigate(.dictation) }.keyboardShortcut("3")
                 Divider()
-                Button("New recording") { studio.onOpen?(); studio.begin(.recording) }
+                Button("New recording") { studio.onOpen?(); studio.prepareRecording() }
                     .keyboardShortcut("n").disabled(studio.live || studio.loading)
                 Button("Import…") { studio.onOpen?(); studio.chooseFiles() }.keyboardShortcut("o")
                 Button("Export…") { if let id = studio.selected { studio.dialog = .share(id, studio.selectedParts) } }
@@ -105,7 +107,7 @@ struct StatusMenu: View {
             }
             Button("Finish") { studio.finish() }
         } else {
-            Button("New recording") { show(); studio.begin(.recording) }
+            Button("New recording") { show(); studio.prepareRecording() }
             Button("Start dictation") { studio.beginDictation() }.disabled(studio.quickJob != nil)
         }
         Button("Paste last dictation") { studio.pasteLast() }
@@ -124,14 +126,16 @@ struct LibraryWindow: View {
     var body: some View {
         HStack(spacing: 0) {
             Group {
-                if studio.atHome { HomeSidebar(studio: studio) }
+                if studio.atHome || studio.draft != nil { HomeSidebar(studio: studio) }
                 else { Sidebar(studio: studio, confirm: $confirm) }
-            }.frame(width: studio.atHome ? 206 : 264)
+            }.frame(width: (studio.atHome || studio.draft != nil) ? 206 : 264)
                 .background(Color.sidebar)
             Rectangle().fill(Color.hairline).frame(width: 1)
             VStack(spacing: 0) {
                 if studio.loading {
                     Spacer(); ProgressView().controlSize(.small); Spacer()
+                } else if let draft = studio.draft {
+                    RecordingSetup(studio: studio, draft: draft)
                 } else if studio.atHome {
                     HomeView(studio: studio, confirm: $confirm)
                 } else if let doc = studio.selectedDoc {
@@ -140,7 +144,7 @@ struct LibraryWindow: View {
                 if studio.live {
                     Divider()
                     RecordingBar(studio: studio)
-                } else if let doc = studio.selectedDoc, doc.duration > 0 {
+                } else if studio.draft == nil, let doc = studio.selectedDoc, doc.duration > 0 {
                     Divider()
                     Playback(studio: studio, doc: doc).id(doc.id)
                 }

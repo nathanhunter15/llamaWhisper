@@ -9,7 +9,18 @@ struct ToolsView: View {
     @State private var forgetting: Voice?
     @State private var rename: Voice?
     @State private var newName = ""
+    @State private var enrolling = false
     var body: some View {
+        Group {
+            if enrolling {
+                VoiceEnrollmentView(studio: studio) { enrolling = false }
+            } else {
+                settings
+            }
+        }.frame(width: 580, height: 500)
+    }
+
+    private var settings: some View {
         VStack(spacing: 0) {
             HStack {
                 Picker("Settings", selection: $selection) {
@@ -28,7 +39,7 @@ struct ToolsView: View {
             case .models: models
             case .people: people
             }
-        }.frame(width: 580, height: 500)
+        }
         .alert("Remove this model?", isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }), presenting: removing) { model in
             Button("Remove", role: .destructive) { studio.removeModel(model) }
             Button("Cancel", role: .cancel) {}
@@ -75,6 +86,7 @@ struct ToolsView: View {
                 modelPicker("Dictation model", choice: $studio.dictationModel)
             }
             Section("Recordings") {
+                LabeledContent("Microphone") { MicrophoneMenu(studio: studio, maxWidth: 255) }
                 Picker("Audio source", selection: $studio.source) {
                     ForEach(CaptureSource.allCases) { input in Text(input.label).tag(input) }
                 }.disabled(studio.live)
@@ -155,29 +167,50 @@ struct ToolsView: View {
             }.padding(.horizontal, 26)
         }
     }
+    @ViewBuilder private var addPerson: some View {
+        if studio.installed.contains(.speakers) {
+            Button { enrolling = true } label: {
+                Label("Add person", systemImage: "person.badge.plus")
+            }.buttonStyle(SolidButton()).disabled(studio.live || studio.sampling || studio.voiceFileDamaged)
+        } else if let progress = studio.downloads[.speakers] {
+            ProgressView(value: progress).frame(width: 145)
+        } else {
+            Button("Get speaker recognition…") { selection = .models }
+        }
+    }
+
     @ViewBuilder var people: some View {
         if studio.voices.isEmpty {
-            VStack(spacing: 12) {
+            VStack(spacing: 14) {
                 Image(systemName: "person.wave.2").font(.system(size: 34, weight: .light)).foregroundStyle(.secondary)
-                Text("No saved voices").font(.title3.weight(.medium))
-                Text("Click a speaker’s name in a transcript and choose “Remember this voice” to recognise them in future recordings.")
-                    .multilineTextAlignment(.center).foregroundStyle(.secondary).frame(maxWidth: 320)
-                if !studio.installed.contains(.speakers) {
-                    Button("Get speaker recognition…") { selection = .models }
-                }
+                Text("Recognise a voice").font(.title2.weight(.semibold))
+                Text("Record a short sample or name a speaker in a transcript. Turn on Separate speakers to see name suggestions in future recordings.")
+                    .multilineTextAlignment(.center).foregroundStyle(.secondary).frame(maxWidth: 325)
+                    .fixedSize(horizontal: false, vertical: true).lineSpacing(2)
+                addPerson
             }.frame(maxWidth: .infinity, maxHeight: .infinity)
         } else {
-            List {
-                ForEach(studio.voices) { voice in
-                    HStack {
-                        Text(voice.name).fontWeight(.medium)
-                        Spacer()
-                        Menu {
-                            Button("Rename…") { newName = voice.name; rename = voice }
-                            Button("Forget voice…", role: .destructive) { forgetting = voice }
-                        } label: { Image(systemName: "ellipsis") }.menuStyle(.borderlessButton).fixedSize()
-                    }.padding(.vertical, 8)
+            VStack(spacing: 0) {
+                HStack {
+                    Text("Saved voices").font(.title3.weight(.medium))
+                    Spacer()
+                    addPerson
+                }.padding(.horizontal, 22).padding(.vertical, 13)
+                List {
+                    ForEach(studio.voices) { voice in
+                        HStack {
+                            Image(systemName: "person.crop.circle").foregroundStyle(.secondary)
+                            Text(voice.name).fontWeight(.medium)
+                            Spacer()
+                            Menu {
+                                Button("Rename…") { newName = voice.name; rename = voice }
+                                Button("Forget voice…", role: .destructive) { forgetting = voice }
+                            } label: { Image(systemName: "ellipsis") }.menuStyle(.borderlessButton).fixedSize()
+                        }.padding(.vertical, 8)
+                    }
                 }
+                Text("Turn on Separate speakers to see name suggestions.").font(.callout)
+                    .foregroundStyle(.secondary).padding(14)
             }
         }
     }

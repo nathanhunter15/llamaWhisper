@@ -49,25 +49,6 @@ struct SolidButton: ButtonStyle {
     }
 }
 
-struct SourceMenu: View {
-    @Bindable var studio: Studio
-    var body: some View {
-        Menu {
-            Picker("Source", selection: $studio.source) {
-                ForEach(CaptureSource.allCases) { option in Label(option.label, systemImage: option.icon).tag(option) }
-            }.pickerStyle(.inline)
-            Divider()
-            Toggle("Separate speakers", isOn: $studio.separate)
-                .disabled(!studio.installed.contains(.speakers))
-            if !studio.installed.contains(.speakers) {
-                Button("Get speaker recognition…") { studio.dialog = .tools(.models) }
-            }
-        } label: {
-            Label(studio.source.label, systemImage: studio.source.icon).font(.callout)
-        }.menuStyle(.borderlessButton).fixedSize().tint(.secondary).foregroundStyle(.secondary).disabled(studio.live)
-    }
-}
-
 struct RecordingBar: View {
     let studio: Studio
     var body: some View {
