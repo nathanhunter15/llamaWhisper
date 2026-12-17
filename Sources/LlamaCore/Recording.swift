@@ -23,10 +23,10 @@ final class ClipSink {
     init(library: Library, document: UUID, chapter: UUID, source: CaptureSource) throws {
         self.source = source
         if source == .both {
-            first = try WaveWriter(library.audio(document, chapter, track: .mic))
-            second = try WaveWriter(library.audio(document, chapter, track: .system))
+            first = try WaveWriter(library.audio(document, chapter, track: .mic), live: true)
+            second = try WaveWriter(library.audio(document, chapter, track: .system), live: true)
         } else {
-            first = try WaveWriter(library.audio(document, chapter))
+            first = try WaveWriter(library.audio(document, chapter), live: true)
             second = nil
         }
     }

@@ -42,7 +42,7 @@ extension Studio {
         let part = Chapter(model: dictation ? dictationModel : model, separate: !dictation && (speakers ?? separate))
         doc.chapters = [part]
         let job = Job(doc: doc.id, part: part.id)
-        do { try library.save(doc) } catch { issue(error.localizedDescription); return }
+        do { try library.save(doc, beforeCapture: true) } catch { issue(error.localizedDescription); return }
         documents.insert(doc, at: 0)
         levels.reset()
         completedDuration = 0
@@ -79,14 +79,20 @@ extension Studio {
                 starting = false
                 if pendingStop { finish(cancel: cancelling) }
             } catch {
-                _ = try? await capture.stop()
+                let captured = try? await capture.stop()
                 recorder = nil
                 starting = false
                 endActivity()
                 if dictation { quickJob = nil; target = nil; hud.close() }
-                discard(job.doc)
-                if fromHome { goHome() }
-                if let pendingDraft, !dictation { draft = pendingDraft }
+                // A device can fail after delivering the first buffers. Only
+                // discard a failed memo when the sink confirmed it was empty.
+                if !dictation && captured != 0 {
+                    finalise(job, source: input, repair: true)
+                } else {
+                    discard(job.doc)
+                    if fromHome { goHome() }
+                    if let pendingDraft, !dictation { draft = pendingDraft }
+                }
                 onOpen?()
                 issue(error.localizedDescription)
             }
@@ -114,7 +120,7 @@ extension Studio {
             // Journal the new ID before switching files, so recovery knows where to look.
             var journal = doc
             journal.chapters.append(next)
-            try library.save(journal)
+            try library.save(journal, beforeCapture: true)
             let length = try recorder.checkpoint(next.id)
             seenIntro = true
             completedDuration += length
@@ -160,17 +166,21 @@ extension Studio {
                     finalise(job, source: doc.source, dictation: dictation)
                 }
             } catch {
-                fail(job, error)
-                if dictation { quickJob = nil; target = nil; hud.message("Check Dictations") }
-                else { issue(error.localizedDescription) }
+                if dictation {
+                    fail(job, error)
+                    quickJob = nil; target = nil; hud.message("Check Dictations")
+                } else {
+                    finalise(job, source: doc.source, repair: true)
+                    issue(error.localizedDescription)
+                }
             }
         }
     }
-    private func finalise(_ job: Job, source: CaptureSource?, dictation: Bool = false) {
+    private func finalise(_ job: Job, source: CaptureSource?, dictation: Bool = false, repair: Bool = false) {
         Task {
             do {
                 let summary = try await Task.detached(priority: .userInitiated) { [library] in
-                    try library.finalise(job.doc, job.part, source: source)
+                    try library.finalise(job.doc, job.part, source: source, repair: repair)
                 }.value
                 if dictation { transcribeDictation(job, details: summary) }
                 else { enqueue(job, details: summary) }

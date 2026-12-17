@@ -12,11 +12,13 @@ public final class WaveWriter {
     public static let rate = 16_000
     private let handle: FileHandle
     public private(set) var count = 0
+    private let live: Bool
     private var lastHeader = 0
     private var closed = false
     public var duration: Double { Double(count) / Double(Self.rate) }
 
-    public init(_ url: URL) throws {
+    public init(_ url: URL, live: Bool = false) throws {
+        self.live = live
         try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
         try Self.header(0).write(to: url, options: .withoutOverwriting)
         handle = try FileHandle(forWritingTo: url)
@@ -46,7 +48,10 @@ public final class WaveWriter {
         }
         try handle.write(contentsOf: bytes)
         count += bytes.count / 2
-        if count - lastHeader >= Self.rate * 2 { try update() }
+        if count - lastHeader >= Self.rate * (live ? 1 : 2) {
+            try update()
+            if live { try handle.synchronize() }
+        }
     }
     func update() throws {
         try handle.seek(toOffset: 0)
@@ -57,6 +62,7 @@ public final class WaveWriter {
     public func close() throws {
         guard !closed else { return }
         try update()
+        try handle.synchronize()
         try handle.close()
         closed = true
     }
@@ -70,6 +76,7 @@ public final class WaveWriter {
         try file.truncate(atOffset: length - length % 2)
         try file.seek(toOffset: 0)
         try file.write(contentsOf: header((Int(length) - 44) / 2))
+        try file.synchronize()
     }
 }
 

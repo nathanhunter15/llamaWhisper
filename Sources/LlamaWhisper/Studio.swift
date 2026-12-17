@@ -59,7 +59,13 @@ final class Studio {
     private(set) var atHome = true
     var selected: UUID?
     var tab: LibraryKind = .recording
-    var query = ""
+    var query = "" {
+        didSet { if query != oldValue { resetHistorySelection() } }
+    }
+    var historyIDs: Set<UUID> = []
+    var rangeAnchor: UUID?
+    var groupingIDs: Set<UUID> = []
+    var confirmingTrash: Set<UUID> = []
     var dialog: Dialog?
     var problem: String?
     var notice: String?
@@ -107,7 +113,7 @@ final class Studio {
     var isDictating: Bool { recorder != nil && recorder?.document == quickJob?.doc }
     var recordingID: UUID? { isDictating ? nil : recorder?.document }
     var live: Bool { recorder != nil || starting || stopping }
-    var selectedDoc: Document? { documents.first { $0.id == selected } }
+    var selectedDoc: Document? { historyIDs.count > 1 ? nil : documents.first { $0.id == selected } }
     var visible: [Document] { documents.filter { $0.kind == tab && $0.contains(query) } }
     var terms: [String] {
         vocabulary.components(separatedBy: .newlines).map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
@@ -215,6 +221,10 @@ final class Studio {
         atHome = true
     }
     func show(_ id: UUID?) {
+        focusHistory(id)
+        resetHistorySelection()
+    }
+    func focusHistory(_ id: UUID?) {
         draft = nil
         atHome = false
         if selected != id {
@@ -261,16 +271,6 @@ final class Studio {
             guard let j = doc.chapters.firstIndex(where: { $0.id == job.part }) else { return }
             body(&doc.chapters[j])
         }
-    }
-    func remove(_ doc: Document) {
-        guard !doc.busy, doc.id != recorder?.document else { return }
-        do {
-            if selected == doc.id { player.stop() }
-            save(doc.id)
-            try library.trash(doc.id)
-            documents.removeAll { $0.id == doc.id }
-            if selected == doc.id { show(visible.first?.id) }
-        } catch { issue(error.localizedDescription) }
     }
     func copy(_ doc: Document, parts: Set<UUID> = [], names: Bool = true) {
         let text = doc.rendered(selection: parts, names: names)

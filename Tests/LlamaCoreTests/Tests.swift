@@ -181,3 +181,33 @@ private func line(_ text: String, duration: Double = 3) -> Chapter {
     try Data("bad".utf8).write(to: file)
     #expect(try !metadata.matches(file))
 }
+
+@Test func liveAudioIsVisibleBeforeCloseAndRecoversUnflushedTail() throws {
+    let root = try sandbox()
+    defer { try? FileManager.default.removeItem(at: root) }
+    let library = Library(root: root)
+    let chapter = Chapter(model: .parakeet, separate: false)
+    var doc = Document(title: "Memo", kind: .recording, source: .mic)
+    doc.chapters = [chapter]
+    try library.save(doc, beforeCapture: true)
+    let url = library.audio(doc.id, chapter.id)
+    let sink = try ClipSink(library: library, document: doc.id, chapter: chapter.id, source: .mic)
+    try sink.receive([Int16](repeating: 1, count: 160), system: false, time: 0)
+    #expect(try Data(contentsOf: url).count == 44 + 320)
+    try sink.receive([Int16](repeating: 2, count: 15840), system: false, time: 0.01)
+    try sink.receive([Int16](repeating: 3, count: 8000), system: false, time: 1)
+    let interrupted = try Data(contentsOf: url)
+    #expect(interrupted.prefix(44) == WaveWriter.header(16000))
+    #expect(interrupted.count == 44 + 48000)
+    // Reopen a snapshot taken before the sink was closed.
+    let copy = Library(root: root.appendingPathComponent("snapshot"))
+    try FileManager.default.createDirectory(at: copy.recordings, withIntermediateDirectories: true)
+    try FileManager.default.copyItem(at: library.directory(doc.id), to: copy.directory(doc.id))
+    try sink.close()
+    let recovered = try #require(copy.load().documents.first?.chapters.first)
+    #expect(recovered.state == .queued)
+    #expect(recovered.duration == 1.5)
+    let bytes = try Data(contentsOf: copy.audio(doc.id, chapter.id))
+    #expect(bytes.prefix(44) == WaveWriter.header(24000))
+    #expect(bytes.dropFirst(44) == interrupted.dropFirst(44))
+}

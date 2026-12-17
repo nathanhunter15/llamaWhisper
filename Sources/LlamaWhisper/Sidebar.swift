@@ -66,7 +66,7 @@ struct Sidebar: View {
                         }
                     }.padding(.horizontal, 9).padding(.bottom, 14)
                 }
-                .onChange(of: studio.selected) { _, id in if let id { proxy.scrollTo(id) } }
+                .onChange(of: studio.selected) { _, id in if let id, studio.historyIDs.count <= 1 { proxy.scrollTo(id) } }
             }
             Divider().padding(.horizontal, 14)
             HStack(spacing: 12) {
@@ -90,7 +90,8 @@ struct HistoryRow: View {
     let studio: Studio
     @Binding var confirm: Document?
     @State private var hover = false
-    private var active: Bool { studio.selected == doc.id }
+    private var active: Bool { studio.historyIDs.contains(doc.id) }
+    private var inBatch: Bool { active && studio.historyIDs.count > 1 }
     private var status: String {
         if studio.recorder?.document == doc.id { return studio.paused ? "Paused" : "Recording" }
         if doc.chapters.contains(where: { $0.state == .importing }) { return "Importing…" }
@@ -100,7 +101,7 @@ struct HistoryRow: View {
         return clockText(doc.duration)
     }
     var body: some View {
-        Button { studio.show(doc.id) } label: {
+        Button { studio.clickHistory(doc.id, modifiers: NSApp.currentEvent?.modifierFlags ?? NSEvent.modifierFlags) } label: {
             VStack(alignment: .leading, spacing: 5) {
                 HStack(spacing: 6) {
                     if studio.recorder?.document == doc.id { Circle().fill(Color.coral).frame(width: 7, height: 7) }
@@ -110,21 +111,30 @@ struct HistoryRow: View {
                     Spacer(minLength: 0)
                 }
                 HStack(spacing: 6) {
+                    if inBatch { Image(systemName: "checkmark.circle.fill").foregroundStyle(Color.coral) }
                     Text(doc.created.formatted(date: .omitted, time: .shortened))
                     Spacer()
                     Text(status).monospacedDigit()
                 }.font(.system(size: 11.5)).foregroundStyle(.secondary)
             }.padding(.horizontal, 11).padding(.vertical, 10)
-                .background(Color.primary.opacity(active ? 0.086 : hover ? 0.04 : 0), in: RoundedRectangle(cornerRadius: 9))
+                .background(inBatch ? Color.coral.opacity(0.11) : Color.primary.opacity(active ? 0.086 : hover ? 0.04 : 0), in: RoundedRectangle(cornerRadius: 9))
                 .contentShape(Rectangle())
         }.buttonStyle(.plain).onHover { hover = $0 }
             .accessibilityAddTraits(active ? .isSelected : [])
             .contextMenu {
-                Button("Copy transcript") { studio.copy(doc) }.disabled(doc.text.isEmpty)
-                Button("Export…") { studio.dialog = .share(doc.id, []) }
-                Button("Show in Finder") { NSWorkspace.shared.open(studio.library.directory(doc.id)) }
-                Divider()
-                Button("Move to Trash", role: .destructive) { confirm = doc }.disabled(doc.busy)
+                if inBatch {
+                    Button("Group as Recording") { Task { await studio.groupSelection() } }
+                        .disabled(!studio.canGroup)
+                    Button("Move Selected Dictations to Trash", role: .destructive) {
+                        studio.confirmingTrash = studio.historyIDs
+                    }.disabled(!studio.canTrashSelection)
+                } else {
+                    Button("Copy transcript") { studio.copy(doc) }.disabled(doc.text.isEmpty)
+                    Button("Export…") { studio.dialog = .share(doc.id, []) }
+                    Button("Show in Finder") { NSWorkspace.shared.open(studio.library.directory(doc.id)) }
+                    Divider()
+                    Button("Move to Trash", role: .destructive) { confirm = doc }.disabled(!studio.available(doc))
+                }
             }
     }
 }

@@ -138,6 +138,8 @@ struct LibraryWindow: View {
                     RecordingSetup(studio: studio, draft: draft)
                 } else if studio.atHome {
                     HomeView(studio: studio, confirm: $confirm)
+                } else if studio.historyIDs.count > 1 {
+                    DictationPreview(studio: studio)
                 } else if let doc = studio.selectedDoc {
                     DocumentView(studio: studio, doc: doc, confirm: $confirm).id(doc.id)
                 } else { Welcome(studio: studio) }

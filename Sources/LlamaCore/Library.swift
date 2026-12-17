@@ -13,12 +13,17 @@ public struct Library: Sendable {
         let suffix = track.map { ".\($0.rawValue)" } ?? ""
         return directory(document).appendingPathComponent(chapter.uuidString + suffix + ".wav")
     }
-    public func save(_ document: Document) throws {
+    public func save(_ document: Document, beforeCapture: Bool = false) throws {
         let dir = directory(document.id)
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true,
                                                 attributes: [.posixPermissions: 0o700])
         let dest = dir.appendingPathComponent("Recording.json")
         try JSONEncoder().encode(document).write(to: dest, options: .atomic)
+        if beforeCapture {
+            let journal = try FileHandle(forWritingTo: dest)
+            defer { try? journal.close() }
+            try journal.synchronize()
+        }
     }
     public func saveVoices(_ voices: [Voice]) throws {
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true,

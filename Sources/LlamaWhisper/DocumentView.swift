@@ -133,7 +133,7 @@ struct ChapterView: View {
                     }
                     if isLive {
                         if !studio.starting && !studio.stopping {
-                            Text(studio.paused ? "Paused" : "Recording…").foregroundStyle(.secondary)
+                            Text(studio.paused ? "Paused" : doc.kind == .recording ? "Recording to disk…" : "Recording…").foregroundStyle(.secondary)
                         }
                     } else if part.revisions.count > 1 {
                         Menu {
