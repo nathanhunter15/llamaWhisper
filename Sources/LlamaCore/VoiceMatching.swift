@@ -37,6 +37,28 @@ struct VoiceMatching {
         return best.0
     }
 
+    // Check each speaker independently. A borderline whole-recording score
+    // needs support from multiple separate, unambiguous phrases.
+    static func corroborate(_ timeline: SpeakerTimeline, words: [TimedText], phrases: [Phrase],
+                            vectors: [[Float]], voices: [Voice]) -> [String: UUID] {
+        let ids = timeline.labels(words)
+        var votes = [String: [UUID: Int]]()
+        for (phrase, vector) in zip(phrases, vectors) {
+            let speakers = Set(phrase.words.compactMap { ids[$0] })
+            guard speakers.count == 1, let key = speakers.first,
+                  let id = match(vector, voices: voices, minimum: 0.35, margin: 0.16) else { continue }
+            votes[key, default: [:]][id, default: 0] += 1
+        }
+        var matches = [String: UUID]()
+        for (key, counts) in votes {
+            guard counts.count == 1, let (id, count) = counts.first, count >= 2,
+                  let vector = timeline.embeddings[key],
+                  match(vector, voices: voices, minimum: 0.45, margin: 0.20) == id else { continue }
+            matches[key] = id
+        }
+        return matches
+    }
+
     static func refine(_ words: [TimedText], samples: [Float], offset: Double, timeline: SpeakerTimeline,
                        options: SpeechOptions, manager: OfflineDiarizerManager) async throws -> SpeakerTimeline {
         // Preserve distinct, confidently matched speakers in clean recordings.
@@ -54,6 +76,17 @@ struct VoiceMatching {
         let vectors = try await manager.embedSpans(audioSource: ArrayAudioSampleSource(samples: samples),
                                                    spans: phrases.map(\.time))
         try Task.checkCancellation()
+        var result = timeline
+        let supported = corroborate(timeline, words: words, phrases: phrases, vectors: vectors, voices: options.voices)
+        result.matchedVoices.merge(supported) { _, new in new }
+        // Keep the acoustic boundaries if every active speaker now has
+        // a distinct match, including those supported by repeated phrases.
+        if active.count > 1 {
+            let known = active.compactMap { key in
+                supported[key] ?? match(timeline.embeddings[key] ?? [], voices: options.voices, minimum: 0.52, margin: 0.12)
+            }
+            if Set(known).count == active.count { return result }
+        }
         // A short phrase is only a candidate. Require a stronger match on
         // pooled audio from this recording before changing speaker labels.
         var pools = [UUID: [Float]]()
@@ -65,7 +98,7 @@ struct VoiceMatching {
             let end = min(samples.count, Int(phrase.time.upperBound * rate))
             pools[id, default: []].append(contentsOf: samples[start..<end].prefix(remaining))
         }
-        guard pools.count >= 2 else { return timeline }
+        guard pools.count >= 2 else { return result }
         var confirmed = [UUID: [Float]]()
         for (id, audio) in pools where audio.count >= WaveWriter.rate * 3 / 2 {
             let source = ArrayAudioSampleSource(samples: audio)
@@ -75,12 +108,11 @@ struct VoiceMatching {
                 confirmed[id] = Voice.unit(vector)
             }
         }
-        guard confirmed.count >= 2, confirmed.count <= (options.speakerCount ?? Int.max) else { return timeline }
-        var result = timeline
+        guard confirmed.count >= 2, confirmed.count <= (options.speakerCount ?? Int.max) else { return result }
         var keys = [UUID: String]()
         for (id, vector) in confirmed {
             let key = timeline.embeddings.keys.sorted().first {
-                match(timeline.embeddings[$0] ?? [], voices: options.voices, minimum: 0.52, margin: 0.12) == id
+                supported[$0] == id || match(timeline.embeddings[$0] ?? [], voices: options.voices, minimum: 0.52, margin: 0.12) == id
             } ?? "profile-\(id)"
             keys[id] = key
             result.matchedVoices[key] = id

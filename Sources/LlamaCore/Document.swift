@@ -103,15 +103,18 @@ public struct Participant: Codable, Sendable, Identifiable, Equatable {
     public var vector: [Float]
     public var named = false
     public var profileID: UUID?
+    /// A hint from repeated speech, separate from a user-confirmed identity.
+    public var suggestedProfileID: UUID?
     public init(id: String = UUID().uuidString, label: String, vector: [Float] = []) {
         self.id = id; self.label = label; self.vector = vector
     }
     public func suggestion(in voices: [Voice]) -> Voice? {
         guard !named, !vector.isEmpty else { return nil }
         let ranked = voices.map { ($0, Voice.similarity($0.vector, vector)) }.sorted { $0.1 > $1.1 }
-        guard let best = ranked.first, best.1 >= 0.52,
-              ranked.count < 2 || best.1 - ranked[1].1 > 0.06 else { return nil }
-        return best.0
+        guard let best = ranked.first else { return nil }
+        let lead = ranked.count < 2 ? Float.infinity : best.1 - ranked[1].1
+        if best.0.id == suggestedProfileID, best.1 >= 0.45, lead >= 0.20 { return best.0 }
+        return best.1 >= 0.52 && lead > 0.06 ? best.0 : nil
     }
 }
 
@@ -186,6 +189,9 @@ public struct Document: Identifiable, Codable, Sendable, Equatable {
                 let person = Participant(label: "Speaker \(number)", vector: v)
                 participants.append(person)
                 matched = person.id
+            }
+            if let profile, let i = participants.firstIndex(where: { $0.id == matched && !$0.named }) {
+                participants[i].suggestedProfileID = profile
             }
             translation[key] = matched
             reserved.insert(matched)

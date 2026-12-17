@@ -51,12 +51,33 @@ struct SpeakerTimeline {
         return best?.0
     }
 
+    func labels(_ words: [TimedText]) -> [String?] {
+        var ids = words.enumerated().map { index, word in
+            wordSpeakers[index] ?? speaker(from: word.start, to: word.end)
+        }
+        guard !turns.isEmpty, ids.contains(nil), let first = words.first, let last = words.last else { return ids }
+        // An ASR word can extend into a silence. Fill only short gaps within
+        // a phrase where the surrounding evidence points to a single speaker.
+        for phrase in VoiceMatching.phrases(words, offset: first.start, duration: last.end - first.start) {
+            let known = Set(phrase.words.compactMap { ids[$0] })
+            guard known.count == 1, let id = known.first else { continue }
+            let anchors = phrase.words.filter { ids[$0] != nil }
+            for i in phrase.words where ids[i] == nil {
+                if anchors.contains(where: { j in
+                    max(words[i].start, words[j].start) - min(words[i].end, words[j].end) <= 0.6
+                }) { ids[i] = id }
+            }
+        }
+        return ids
+    }
+
     func passages(_ words: [TimedText]) -> [Passage] {
+        let ids = labels(words)
         var rows: [Passage] = []
         for (index, token) in words.enumerated() {
             let word = token.text.trimmingCharacters(in: .whitespacesAndNewlines)
             if word.isEmpty { continue }
-            let who = wordSpeakers[index] ?? speaker(from: token.start, to: token.end)
+            let who = ids[index]
             if let last = rows.last, last.speaker == who, token.start - last.end < 1.6,
                token.start - last.start < 24, last.text.count < 400,
                !(token.start - last.start > 10 && ".!?。！？".contains(last.text.last ?? " ")) {
@@ -132,7 +153,7 @@ public actor SpeechEngine {
         loaded = model
     }
 
-    private func speakerManager(count: Int?) throws -> OfflineDiarizerManager {
+    private func speakerManager(count: Int?, conversation: Bool = false) throws -> OfflineDiarizerManager {
         guard store.installed(.speakers) else { throw AppError("Download Speaker recognition in Models.") }
         if speakerModels == nil {
             let dir = store.folder(.speakers)
@@ -155,6 +176,12 @@ public actor SpeechEngine {
                                                        pldaPsi: psi, compilationDuration: 0)
         }
         var config = OfflineDiarizerConfig.default
+        if conversation {
+            // Keep short responses when reconstructing the conversation.
+            // More overlapping windows give clustering more evidence on short clips.
+            config.embedding.minSegmentDurationSeconds = 0.25
+            config.segmentation.stepRatio = 0.1
+        }
         config.clustering.numSpeakers = count
         config.postProcessing.exclusiveSegments = true
         let manager = OfflineDiarizerManager(config: config)
@@ -183,7 +210,7 @@ public actor SpeechEngine {
     }
 
     private func diarize(_ url: URL, count: Int?, progress: @escaping @Sendable (Double) -> Void) async throws -> SpeakerTimeline {
-        let manager = try speakerManager(count: count)
+        let manager = try speakerManager(count: count, conversation: true)
         let result = try await manager.process(url) { n, total in
             if total > 0 { progress(0.18 * Double(n) / Double(total)) }
         }
@@ -220,7 +247,7 @@ public actor SpeechEngine {
             if samples.contains(where: { abs($0) > 0.0005 }) {
                 let words = try await self.decode(samples, offset: offset, timeline: timeline)
                 var window = timeline
-                if options.separate, options.voices.count >= 2, !timeline.turns.isEmpty, words.count > 1 {
+                if options.separate, !options.voices.isEmpty, !timeline.turns.isEmpty, words.count > 1 {
                     do {
                         window = try await self.refineSpeakers(words, samples: samples, offset: offset,
                                                                timeline: timeline, options: options)
