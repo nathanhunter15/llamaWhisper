@@ -53,6 +53,10 @@ struct LlamaWhisperApp: App {
         .defaultSize(width: 1040, height: 700)
         .commands {
             CommandGroup(replacing: .newItem) {
+                Button("Home") { studio.onOpen?(); studio.goHome() }.keyboardShortcut("1")
+                Button("Recordings") { studio.onOpen?(); studio.navigate(.recording) }.keyboardShortcut("2")
+                Button("Dictations") { studio.onOpen?(); studio.navigate(.dictation) }.keyboardShortcut("3")
+                Divider()
                 Button("New recording") { studio.onOpen?(); studio.begin(.recording) }
                     .keyboardShortcut("n").disabled(studio.live || studio.loading)
                 Button("Import…") { studio.onOpen?(); studio.chooseFiles() }.keyboardShortcut("o")
@@ -92,6 +96,7 @@ struct StatusMenu: View {
     private func show() { openWindow(id: "library"); NSApp.activate(ignoringOtherApps: true) }
     var body: some View {
         Button("Open llamaWhisper") { show() }
+        Button("Home") { studio.goHome(); show() }
         Divider()
         if studio.live {
             if !studio.isDictating {
@@ -118,12 +123,17 @@ struct LibraryWindow: View {
     @State private var confirm: Document?
     var body: some View {
         HStack(spacing: 0) {
-            Sidebar(studio: studio, confirm: $confirm).frame(width: 264)
+            Group {
+                if studio.atHome { HomeSidebar(studio: studio) }
+                else { Sidebar(studio: studio, confirm: $confirm) }
+            }.frame(width: studio.atHome ? 206 : 264)
                 .background(Color.sidebar)
             Rectangle().fill(Color.hairline).frame(width: 1)
             VStack(spacing: 0) {
                 if studio.loading {
                     Spacer(); ProgressView().controlSize(.small); Spacer()
+                } else if studio.atHome {
+                    HomeView(studio: studio, confirm: $confirm)
                 } else if let doc = studio.selectedDoc {
                     DocumentView(studio: studio, doc: doc, confirm: $confirm).id(doc.id)
                 } else { Welcome(studio: studio) }
@@ -163,7 +173,7 @@ struct LibraryWindow: View {
             studio.onOpen = { openWindow(id: "library"); NSApp.activate(ignoringOtherApps: true) }
             studio.launch()
         }
-        .onDisappear { studio.flush(); studio.player.stop() }
+        .onDisappear { studio.flush(); studio.player.stop(); if !studio.live { studio.goHome() } }
         .sheet(item: $studio.dialog) { dialog in
             Group {
                 switch dialog {

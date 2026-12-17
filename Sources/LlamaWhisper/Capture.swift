@@ -22,14 +22,15 @@ extension Studio {
         target = PasteTarget()
         begin(.dictation)
     }
-    func begin(_ kind: LibraryKind) {
-        guard !live, !loading else { return }
+    func begin(_ kind: LibraryKind, input override: CaptureSource? = nil, speakers: Bool? = nil) {
+        guard !live, !loading, quickJob == nil else { return }
         let dictation = kind == .dictation
         player.stop()
-        let input = dictation ? CaptureSource.mic : source
-        let title = dictation ? "Dictation" : Date.now.formatted(.dateTime.weekday(.wide).hour().minute())
+        let fromHome = atHome
+        let input = dictation ? CaptureSource.mic : (override ?? source)
+        let title = dictation ? "Dictation" : ""
         var doc = Document(title: title, kind: kind, source: input)
-        let part = Chapter(model: dictation ? dictationModel : model, separate: !dictation && separate)
+        let part = Chapter(model: dictation ? dictationModel : model, separate: !dictation && (speakers ?? separate))
         doc.chapters = [part]
         let job = Job(doc: doc.id, part: part.id)
         do { try library.save(doc) } catch { issue(error.localizedDescription); return }
@@ -42,7 +43,8 @@ extension Studio {
         cancelling = false
         if dictation {
             quickJob = job
-            hud.show(levels)
+            if fromHome && target == nil { selectDoc(doc) }
+            else { hud.show(levels) }
         } else {
             selectDoc(doc)
             if !installed.contains(model) { download(model) }
@@ -74,6 +76,7 @@ extension Studio {
                 endActivity()
                 if dictation { quickJob = nil; target = nil; hud.close() }
                 discard(job.doc)
+                if fromHome { goHome() }
                 onOpen?()
                 issue(error.localizedDescription)
             }
@@ -103,6 +106,7 @@ extension Studio {
             journal.chapters.append(next)
             try library.save(journal)
             let length = try recorder.checkpoint(next.id)
+            seenIntro = true
             completedDuration += length
             levels.reset()
             edit(doc.id) { updated in

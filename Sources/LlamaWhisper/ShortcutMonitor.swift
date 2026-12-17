@@ -69,6 +69,11 @@ struct PasteTarget {
         var subrole: CFTypeRef?
         AXUIElementCopyAttributeValue(current, kAXSubroleAttribute as CFString, &subrole)
         if subrole as? String == kAXSecureTextFieldSubrole { return false }
+        var writable = DarwinBoolean(false)
+        if AXUIElementIsAttributeSettable(current, kAXSelectedTextAttribute as CFString, &writable) == .success,
+           writable.boolValue, AXUIElementSetAttributeValue(current, kAXSelectedTextAttribute as CFString, text as CFString) == .success {
+            return true
+        }
         guard let down = CGEvent(keyboardEventSource: nil, virtualKey: 9, keyDown: true),
               let up = CGEvent(keyboardEventSource: nil, virtualKey: 9, keyDown: false) else { return false }
         let board = NSPasteboard.general

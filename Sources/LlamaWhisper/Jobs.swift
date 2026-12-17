@@ -107,13 +107,21 @@ extension Studio {
         }) else { return }
         let job = queue.remove(at: index)
         guard let part = find(job) else { nextJob(); return }
+        releaseModels?.cancel()
         currentJob = job
         editPart(job) { $0.state = .working }
         progress[job.part] = 0
         let options = SpeechOptions(model: part.model, separate: part.separate, vocabulary: terms, speakerCount: part.speakerCount)
         let file = library.audio(job.doc, job.part)
         jobTask = Task {
-            defer { progress[job.part] = nil; currentJob = nil; jobTask = nil; nextJob() }
+            defer {
+                progress[job.part] = nil; currentJob = nil; jobTask = nil
+                releaseModels = Task {
+                    do { try await Task.sleep(for: .seconds(90)) } catch { return }
+                    await primary.unload()
+                }
+                nextJob()
+            }
             do {
                 let output = try await primary.transcribe(file, options: options) { [weak self] value in
                     Task { @MainActor in
@@ -146,6 +154,7 @@ extension Studio {
                 let output = try await quick.transcribe(library.audio(job.doc, job.part), options: options)
                 edit(job.doc) { $0.integrate(output, chapterID: job.part) }
                 let text = output.revision.passages.map(\.text).joined(separator: " ").trimmingCharacters(in: .whitespacesAndNewlines)
+                if cancelling { hud.close(); return }
                 if text.isEmpty { hud.message("No speech detected"); return }
                 if clipboardOnly {
                     PasteTarget.copy(text)

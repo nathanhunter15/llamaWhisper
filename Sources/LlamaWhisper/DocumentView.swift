@@ -17,7 +17,7 @@ struct DocumentView: View {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 0) {
                     if doc.kind == .recording {
-                        TextField("Untitled", text: title, axis: .vertical)
+                        TextField(doc.displayName, text: title, axis: .vertical)
                             .font(.system(size: 27, weight: .semibold)).textFieldStyle(.plain)
                             .lineLimit(1...4).focused($titleFocused)
                             .onSubmit { titleFocused = false }
@@ -167,8 +167,12 @@ struct ChapterView: View {
         case .importing: waiting("Importing…")
         case .working:
             if let value = studio.progress[part.id], value > 0 && value < 1 {
-                ProgressView(value: value) { Text("Transcribing…") }.controlSize(.small)
-            } else { waiting("Transcribing…") }
+                HStack {
+                    ProgressView(value: value) { Text("Transcribing…") }.controlSize(.small)
+                    Button("Stop") { studio.cancelJob(job) }.buttonStyle(.link)
+                }
+            } else if studio.progress[part.id] == 0 { waiting("Preparing \(part.model.name)…") }
+            else { waiting("Transcribing…") }
         case .queued:
             if !studio.installed.contains(part.model) {
                 if let value = studio.downloads[part.model] {
@@ -218,7 +222,7 @@ struct ChapterView: View {
         Menu {
             Button("Rename section…") { studio.dialog = .rename(doc.id, part.id) }
             if multi { Button("Export section…") { studio.dialog = .share(doc.id, [part.id]) } }
-            if !studio.live {
+            if !studio.live && part.duration > 0 {
                 Button("Play from here") { studio.player.seek(offset, in: doc, library: studio.library, play: true) }
             }
             Divider()

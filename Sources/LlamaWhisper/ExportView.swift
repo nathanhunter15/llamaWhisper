@@ -66,7 +66,7 @@ struct ExportView: View {
         let panel = NSSavePanel()
         let ext = audio ? "wav" : format.rawValue
         panel.allowedContentTypes = [UTType(filenameExtension: ext) ?? .plainText]
-        let name = String(doc.title.prefix(90)).replacingOccurrences(of: "/", with: "-").replacingOccurrences(of: ":", with: "-")
+        let name = String(doc.displayName.prefix(90)).replacingOccurrences(of: "/", with: "-").replacingOccurrences(of: ":", with: "-")
         panel.nameFieldStringValue = (name.isEmpty ? "Recording" : name) + "." + ext
         guard panel.runModal() == .OK, let url = panel.url else { return }
         saving = true

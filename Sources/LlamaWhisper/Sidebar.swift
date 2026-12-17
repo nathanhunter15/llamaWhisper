@@ -29,6 +29,7 @@ struct Sidebar: View {
         VStack(spacing: 0) {
             HStack(spacing: 6) {
                 Spacer()
+                Glyph("house", "Home (⌘1)", size: 15) { studio.goHome() }
                 Glyph("square.and.arrow.down", "Import audio or video (⌘O)", size: 15) { studio.chooseFiles() }
                 Glyph("square.and.pencil", "New recording (⌘N)", size: 15) { studio.begin(.recording) }
                     .disabled(studio.live || studio.loading)

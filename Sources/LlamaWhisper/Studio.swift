@@ -42,12 +42,16 @@ final class Studio {
     let primary: SpeechEngine
     let quick: SpeechEngine
     let monitor = ShortcutMonitor()
+    let repeatShortcut = RepeatShortcut()
+    var shortcutConflict = false
+    var repeatEnabled: Bool { didSet { defaults.set(repeatEnabled, forKey: "repeatEnabled"); updateRepeat() } }
     let player = Player()
     let levels = Levels()
     let hud = DictationHUD()
     let defaults: UserDefaults
     var documents: [Document] = []
     var voices: [Voice] = []
+    private(set) var atHome = true
     var selected: UUID?
     var tab: LibraryKind = .recording
     var query = ""
@@ -83,6 +87,7 @@ final class Studio {
     var completedDuration = 0.0
     var selectedParts: Set<UUID> = []
     var selecting = false
+    @ObservationIgnored var releaseModels: Task<Void, Never>?
     @ObservationIgnored var quickTask: Task<Void, Never>?
     @ObservationIgnored var jobTask: Task<Void, Never>?
     @ObservationIgnored var downloadTasks: [SpeechModel: Task<Void, Never>] = [:]
@@ -116,6 +121,7 @@ final class Studio {
         separate = defaults.object(forKey: "separate") as? Bool ?? storage.installed(.speakers)
         shortcut = DictationKey(rawValue: defaults.string(forKey: "shortcut") ?? "") ?? .off
         hold = defaults.bool(forKey: "hold")
+        repeatEnabled = defaults.bool(forKey: "repeatEnabled")
         clipboardOnly = defaults.bool(forKey: "clipboardOnly")
         vocabulary = defaults.string(forKey: "vocabulary") ?? ""
         seenIntro = defaults.bool(forKey: "seenIntro")
@@ -135,12 +141,12 @@ final class Studio {
                 catch { voiceFileDamaged = true; problem = "Couldn’t read the saved voices. Voices.json hasn’t been changed." }
                 if !installed.contains(model), let other = SpeechModel.transcribers.first(where: installed.contains) { model = other }
                 if !installed.contains(dictationModel), installed.contains(model) { dictationModel = model }
-                selected = visible.first?.id
                 for doc in documents.reversed() {
                     for part in doc.chapters where part.state == .queued { queue.append(Job(doc: doc.id, part: part.id)) }
                 }
                 nextJob()
                 updateShortcut()
+                updateRepeat()
                 loading = false
                 if !pendingFiles.isEmpty { let files = pendingFiles; pendingFiles = []; importFiles(files) }
             } catch { problem = error.localizedDescription }
@@ -151,18 +157,34 @@ final class Studio {
         let now = ShortcutMonitor.access
         if trusted != now { trusted = now; updateShortcut() }
     }
+    func updateRepeat() {
+        shortcutConflict = !repeatShortcut.bind(enabled: repeatEnabled) { [weak self] in self?.pasteLast() }
+    }
     func updateShortcut() {
         monitor.configure(key: shortcut, hold: hold) { [weak self] action in
             guard let self, !self.loading else { return }
             switch action {
             case .start: self.beginDictation()
-            case .cancel: if self.isDictating { self.finish(cancel: true) }
+            case .cancel:
+                if self.isDictating && !self.stopping { self.finish(cancel: true) }
+                else if self.quickJob != nil {
+                    self.cancelling = true
+                    self.target = nil
+                    self.hud.close()
+                }
             case .toggle: if self.isDictating { self.finish() } else { self.beginDictation() }
             case .stop: if self.isDictating { self.finish() }
             }
         }
     }
+    func goHome() {
+        flush()
+        show(nil)
+        query = ""
+        atHome = true
+    }
     func show(_ id: UUID?) {
+        atHome = false
         if selected != id {
             player.stop()
             selectedParts = []

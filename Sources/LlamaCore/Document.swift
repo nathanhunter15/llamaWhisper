@@ -128,7 +128,11 @@ public struct Document: Identifiable, Codable, Sendable, Equatable {
     public var busy: Bool { chapters.contains { $0.busy } }
     public var displayName: String {
         if kind == .dictation, !text.isEmpty { return String(text.prefix(120)).replacingOccurrences(of: "\n", with: " ") }
-        return title.isEmpty ? "Untitled" : title
+        if !title.isEmpty { return title }
+        if let first = chapters.first?.revision?.passages.first?.text, !first.isEmpty {
+            return first.split(whereSeparator: { $0.isWhitespace }).prefix(7).joined(separator: " ")
+        }
+        return "Recording"
     }
     public init(title: String, kind: LibraryKind, source: CaptureSource? = nil) {
         self.title = title; self.kind = kind; self.source = source
@@ -180,6 +184,9 @@ public struct Document: Identifiable, Codable, Sendable, Equatable {
         var revision = result.revision
         revision.passages = lines
         chapters[index].finish(revision)
+        if index == 0 && kind == .recording && title.isEmpty && !revision.text.isEmpty {
+            title = String(displayName.prefix(80))
+        }
     }
 }
 

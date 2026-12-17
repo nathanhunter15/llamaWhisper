@@ -75,6 +75,8 @@ struct ToolsView: View {
                     }
                 }
                 Toggle("Copy to the clipboard instead of pasting", isOn: $studio.clipboardOnly)
+                Toggle("Paste the last dictation with ⌃⌥⌘V", isOn: $studio.repeatEnabled)
+                if studio.shortcutConflict { Text("Another app is using ⌃⌥⌘V.").foregroundStyle(.secondary) }
                 modelPicker("Dictation model", choice: $studio.dictationModel)
             }
             Section("Recordings") {

@@ -126,3 +126,60 @@ private func makeAudio(_ root: URL) throws -> URL {
         #expect(recovered.rendered(selection: [recovered.chapters[1].id]).contains("An edit during recording") == false)
     }
 }
+
+@Test @MainActor func launchesAtHomeWithExistingLibrary() async throws {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let suite = UUID().uuidString
+    let defaults = UserDefaults(suiteName: suite)!
+    defer { defaults.removePersistentDomain(forName: suite) }
+    let studio = Studio(root: root, defaults: defaults)
+    let doc = Document(title: "Test memo", kind: .recording)
+    try studio.library.save(doc)
+    studio.launch()
+    try await waitFor { !studio.loading }
+    #expect(studio.atHome)
+    #expect(studio.selectedDoc == nil)
+    studio.navigate(.recording)
+    #expect(!studio.atHome)
+    #expect(studio.selectedDoc?.id == doc.id)
+    studio.query = "missing"
+    studio.edit(doc.id, deferred: true) { $0.title = "Updated" }
+    studio.goHome()
+    #expect(studio.atHome && studio.selectedDoc == nil && studio.query.isEmpty)
+    #expect(try studio.library.load().documents.first?.title == "Updated")
+    studio.navigate(.dictation)
+    #expect(!studio.atHome && studio.selectedDoc == nil)
+    studio.goHome()
+    studio.selectDoc(doc)
+    #expect(!studio.atHome && studio.selectedDoc?.id == doc.id)
+}
+
+@Test @MainActor func voiceMemoUsesMicWithoutChangingRecordingDefaults() async throws {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let suite = UUID().uuidString
+    let defaults = UserDefaults(suiteName: suite)!
+    defer { defaults.removePersistentDomain(forName: suite) }
+    let studio = Studio(root: root, defaults: defaults)
+    studio.source = .both
+    studio.separate = true
+    studio.downloadTasks[.parakeet] = Task {}
+    studio.customDriver = { FileInput($0) }
+    studio.launch()
+    try await waitFor { !studio.loading }
+    let audio = try makeAudio(root)
+    studio.begin(.recording, input: .mic, speakers: false)
+    try await waitFor { !studio.starting }
+    let input = try #require(studio.recorder as? FileInput)
+    #expect(studio.selectedDoc?.source == .mic)
+    #expect(studio.selectedDoc?.chapters.first?.separate == false)
+    #expect(studio.source == .both && studio.separate)
+    try await input.play(audio)
+    studio.goHome()
+    #expect(studio.atHome && studio.recordingID == input.document)
+    studio.finish()
+    try await waitFor { !studio.live && studio.queue.count == 1 }
+    #expect(studio.atHome && studio.selectedDoc == nil)
+    #expect(studio.documents.first?.duration ?? 0 > 0.9)
+}
