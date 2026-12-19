@@ -26,15 +26,17 @@ struct ToolsView: View {
                 Picker("Settings", selection: $selection) {
                     Text("Settings").tag(Page.preferences)
                     Text("Permissions").tag(Page.permissions)
+                    Text("Dictionary").tag(Page.dictionary)
                     Text("People").tag(Page.people)
                     Text("Models").tag(Page.models)
-                }.labelsHidden().pickerStyle(.segmented).frame(width: 388)
+                }.labelsHidden().pickerStyle(.segmented).frame(width: 462)
                 Spacer()
-                Button("Done") { dismiss() }.keyboardShortcut(.defaultAction)
+                Button("Done") { dismiss() }.keyboardShortcut(.return, modifiers: .command)
             }.padding(.horizontal, 22).frame(height: 60)
             Divider()
             switch selection {
             case .preferences: preferences
+            case .dictionary: DictionaryView(studio: studio)
             case .permissions: PermissionChecklist(studio: studio, firstRun: false)
             case .models: models
             case .people: people
@@ -101,9 +103,8 @@ struct ToolsView: View {
                         .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 }
             }
-            Section("Parakeet v3 vocabulary") {
-                TextField("One name or phrase per line", text: $studio.vocabulary, axis: .vertical)
-                    .lineLimit(3...7).textFieldStyle(.plain)
+            Section {
+                Button("Open Dictionary…") { selection = .dictionary }
             }
             Section {
                 Button("Show library in Finder") { NSWorkspace.shared.open(studio.library.recordings) }

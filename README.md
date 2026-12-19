@@ -34,6 +34,14 @@ During a longer recording, click **Checkpoint** to transcribe what you’ve said
 
 In **Dictations**, ⌘-click to pick individual entries or Shift-click for a range. **Group** creates a recording in chronological order with an editable section for each dictation. The originals stay in Dictations.
 
+## Dictionary
+
+Open **Settings → Dictionary**. Type the spelling you want, then press Return or click **Add**. For recurring mistakes, enter the versions you see in transcripts in the second field, separated by commas. For example, enter **ChatGPT** and **Chat GPT, Chat G P T**. Click a saved word to edit it. Select a name from **People** to review it before adding it.
+
+The dictionary matches whole words and phrases regardless of capitalization. It works locally across models for new dictations, recordings and imports. The first 100 entries also guide Parakeet v3 during recognition. Use distinctive phrases to avoid changing ordinary words.
+
+Select text in a passage and choose **Add to Dictionary** from the passage menu to save a correction. For existing text, choose **More (…) → Apply Dictionary**. This creates a new version for each changed section. Use **Transcript versions** to switch back.
+
 ## Speaker names and privacy
 
 For meetings, download **Speaker recognition** under **Models**. Use **People → Add person** to record a short sample with permission. Once the model is installed, speaker matching is on by default for new recordings and imports. Switch it off under **People** or use **Separate speakers** for a single recording. Click a suggested name to confirm or correct it. If you see **Add to People**, you can save the speaker’s voice directly from the transcript with their permission. Check the suggested names before sharing a transcript.

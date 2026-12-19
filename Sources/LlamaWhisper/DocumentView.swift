@@ -84,6 +84,15 @@ struct DocumentView: View {
             }.disabled(studio.selecting && studio.selectedParts.isEmpty)
             Menu {
                 if doc.kind == .recording { Button("Rename") { titleFocused = true } }
+                Button("Apply Dictionary") {
+                    let rules = PersonalDictionary(studio.spellings)
+                    let parts = studio.selecting ? studio.selectedParts : []
+                    var count = 0
+                    studio.edit(doc.id) { count = rules.apply(to: &$0, parts: parts) }
+                    studio.flash(count == 0 ? "No changes" : "Saved a new transcript version")
+                }.disabled(!hasText || doc.busy || studio.spellings.isEmpty || (studio.selecting && studio.selectedParts.isEmpty))
+                Button("Open Dictionary…") { studio.dialog = .tools(.dictionary) }
+                Divider()
                 Button("Copy without names") { studio.copy(doc, parts: studio.selectedParts, names: false) }
                     .disabled(!hasText || (studio.selecting && studio.selectedParts.isEmpty))
                 if multi {
@@ -276,6 +285,8 @@ struct PassageView: View {
     let revision: UUID
     let offset: Double
     @State private var hover = false
+    @State private var selection: TextSelection?
+    @State private var highlighted = ""
     @FocusState private var editing: Bool
     private var binding: Binding<String> {
         Binding(get: { row.text }, set: { text in
@@ -314,14 +325,30 @@ struct PassageView: View {
                         }
                     }
                 }
-                TextField("Transcript", text: binding, axis: .vertical)
+                TextField("Transcript", text: binding, selection: $selection, axis: .vertical)
+                    .onChange(of: selection) { _, newValue in
+                        if case .selection(let range) = newValue?.indices, !range.isEmpty,
+                           let safe = Range(NSRange(range, in: row.text), in: row.text) {
+                            highlighted = String(row.text[safe])
+                        } else { highlighted = "" }
+                    }
+                    .contextMenu {
+                        Button("Add to Dictionary…") { studio.dialog = .spelling(highlighted) }
+                        Button("Copy") { PasteTarget.copy(highlighted.isEmpty ? row.text : highlighted) }
+                    }
                     .textFieldStyle(.plain).font(.system(size: 15)).lineSpacing(4)
                     .fixedSize(horizontal: false, vertical: true).focused($editing)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .onSubmit { editing = false }
                     .onChange(of: editing) { _, value in if !value { studio.save(doc.id) } }
             }
+            if editing && !highlighted.isEmpty {
+                Glyph("book", "Add selection to Dictionary", size: 13) {
+                    studio.dialog = .spelling(highlighted)
+                }
+            }
             Menu {
+                Button("Add to Dictionary…") { studio.dialog = .spelling(highlighted) }
                 Button("Copy passage") { PasteTarget.copy(row.text); studio.flash("Copied") }
                 Button("Edit") { editing = true }
                 if doc.kind == .recording {

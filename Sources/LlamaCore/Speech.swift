@@ -6,10 +6,12 @@ import WhisperKit
 public struct SpeechOptions: Sendable {
     public var model: SpeechModel
     public var separate: Bool
+    public var spellings: [Spelling]
     public var vocabulary: [String]
     public var speakerCount: Int?
     public var voices: [Voice]
-    public init(model: SpeechModel, separate: Bool = false, vocabulary: [String] = [], speakerCount: Int? = nil, voices: [Voice] = []) {
+    public init(model: SpeechModel, separate: Bool = false, vocabulary: [String] = [], spellings: [Spelling] = [], speakerCount: Int? = nil, voices: [Voice] = []) {
+        self.spellings = spellings
         self.voices = voices
         self.model = model; self.separate = separate; self.vocabulary = vocabulary; self.speakerCount = speakerCount
     }
@@ -237,7 +239,7 @@ public actor SpeechEngine {
         let startProgress = options.separate ? 0.20 : 0.0
         progress(startProgress)
         if let parakeet {
-            let terms = options.vocabulary.prefix(100).map { CustomVocabularyTerm(text: $0) }
+            let terms = (options.spellings.map(\.preferred) + options.vocabulary).prefix(100).map { CustomVocabularyTerm(text: $0) }
             await parakeet.setCustomVocabulary(options.model == .parakeet ? terms : [])
         }
         var passages: [Passage] = []
@@ -263,6 +265,7 @@ public actor SpeechEngine {
             progress(startProgress + fraction * (1 - startProgress))
         }
         try Task.checkCancellation()
+        PersonalDictionary(options.spellings).apply(to: &passages)
         return SpeechOutput(Revision(model: options.model, passages: passages, note: timeline.note), embeddings: timeline.embeddings, matchedVoices: timeline.matchedVoices)
     }
 

@@ -185,6 +185,7 @@ struct LibraryWindow: View {
             Group {
                 switch dialog {
                 case .setup: FirstRunSetup(studio: studio)
+                case .spelling(let text): DictionaryView(studio: studio, selection: text).frame(width: 530, height: 410)
                 case .tools(let page): ToolsView(studio: studio, selection: page)
                 case .compare(let job): CompareView(studio: studio, job: job)
                 case .voice(let docID, let id, let adding): IdentifyVoice(studio: studio, docID: docID, id: id, adding: adding)

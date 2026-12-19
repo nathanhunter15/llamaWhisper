@@ -4,12 +4,14 @@ import Observation
 import LlamaCore
 import UniformTypeIdentifiers
 
-enum Page: String, Identifiable { case people, models, preferences, permissions; var id: Self { self } }
+enum Page: String, Identifiable { case dictionary, people, models, preferences, permissions; var id: Self { self } }
 enum Dialog: Identifiable {
     case setup
+    case spelling(String)
     case voice(UUID, String, adding: Bool = false), rename(UUID, UUID), share(UUID, Set<UUID>), tools(Page), compare(Job)
     var id: String {
         switch self {
+        case .spelling: return "spelling"
         case .setup: return "setup"
         case .voice(_, let key, let adding): return adding ? "add-" + key : key
         case .rename(_, let chapter): return chapter.uuidString
@@ -80,7 +82,14 @@ final class Studio {
     var separate: Bool { didSet { defaults.set(separate, forKey: "separate") } }
     var shortcut: DictationKey { didSet { defaults.set(shortcut.rawValue, forKey: "shortcut"); updateShortcut() } }
     var hold: Bool { didSet { defaults.set(hold, forKey: "hold"); updateShortcut() } }
-    var vocabulary: String { didSet { defaults.set(vocabulary, forKey: "vocabulary") } }
+    var spellings: [Spelling] {
+        didSet {
+            if let data = try? JSONEncoder().encode(spellings) {
+                defaults.set(data, forKey: "personalDictionary")
+                defaults.removeObject(forKey: "vocabulary")
+            }
+        }
+    }
     var clipboardOnly: Bool { didSet { defaults.set(clipboardOnly, forKey: "clipboardOnly") } }
     var trusted = ShortcutMonitor.access
     var seenIntro: Bool { didSet { defaults.set(seenIntro, forKey: "seenIntro") } }
@@ -115,10 +124,6 @@ final class Studio {
     var live: Bool { recorder != nil || starting || stopping }
     var selectedDoc: Document? { historyIDs.count > 1 ? nil : documents.first { $0.id == selected } }
     var visible: [Document] { documents.filter { $0.kind == tab && $0.contains(query) } }
-    var terms: [String] {
-        vocabulary.components(separatedBy: .newlines).map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
-    }
-
     init(root: URL = ModelStore.home, defaults: UserDefaults = .standard, modelStore: ModelStore? = nil) {
         library = Library(root: root)
         let storage = modelStore ?? ModelStore(root: root.appendingPathComponent("Models"))
@@ -135,7 +140,14 @@ final class Studio {
         hold = defaults.bool(forKey: "hold")
         repeatEnabled = defaults.bool(forKey: "repeatEnabled")
         clipboardOnly = defaults.bool(forKey: "clipboardOnly")
-        vocabulary = defaults.string(forKey: "vocabulary") ?? ""
+        if let data = defaults.data(forKey: "personalDictionary"),
+           let saved = try? JSONDecoder().decode([Spelling].self, from: data) {
+            spellings = saved
+        } else {
+            var seen = Set<String>()
+            spellings = (defaults.string(forKey: "vocabulary") ?? "").components(separatedBy: .newlines)
+                .map { Spelling($0) }.filter { !$0.preferred.isEmpty && seen.insert($0.preferred.lowercased()).inserted }
+        }
         seenIntro = defaults.bool(forKey: "seenIntro")
         installed = Set(SpeechModel.allCases.filter(storage.installed))
     }
