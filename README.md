@@ -34,6 +34,16 @@ During a longer recording, click **Checkpoint** to transcribe what you’ve said
 
 In **Dictations**, ⌘-click to pick individual entries or Shift-click for a range. **Group** creates a recording in chronological order with an editable section for each dictation. The originals stay in Dictations.
 
+## Dictation timing
+
+llamaWhisper starts preparing the selected model when dictation starts. With Parakeet, it also transcribes completed sections as you speak, starting just after two minutes. It uses the same audio boundaries as a full pass. Your audio continues to save to disk. The app sends the text once, after you stop. If a background pass fails, it retries from the saved audio.
+
+Open **Settings → Dictation → Dictation timing** to see new dictations. Click a row for details. **After stop** measures time from the stop request until the app sends the paste command, copies the text or saves the result. The receiving app may take longer to display it. **Transcription** includes processing done while recording. Model preparation and recording can overlap, so the times don’t add up to the wait.
+
+**Copy CSV** copies timing data for the listed dictations, including dates, models, dictionary entry counts and outcomes. It excludes text, audio, dictionary contents and destination apps. Timings stay with their dictations and disappear from the list when those dictations are removed. Canceled recordings that are discarded have no log.
+
+To compare results, switch **Transcribe long dictations while I speak** or **Use Dictionary for dictation** off in Settings. Changes apply to the next dictation. They leave your saved words and meeting settings alone.
+
 ## Dictionary
 
 Open **Settings → Dictionary**. Type the spelling you want, then press Return or click **Add**. For recurring mistakes, enter the versions you see in transcripts in the second field, separated by commas. For example, enter **ChatGPT** and **Chat GPT, Chat G P T**. Click a saved word to edit it. Select a name from **People** to review it before adding it.
@@ -58,4 +68,4 @@ On an Apple silicon Mac with the Swift 6 toolchain and a macOS 15 SDK or newer, 
 
 To create a ZIP from a clean commit, run `Scripts/release.sh`. It builds in a temporary directory and writes the app archive and `SHA256SUMS` to `dist/`. For Developer ID distribution, set `SIGN_IDENTITY` and `NOTARY_PROFILE` to your signing identity and notarytool keychain profile, then run `Scripts/release.sh --notarize`.
 
-Some integration tests use optional local fixtures. Set `LLAMA_DICTATION_FIXTURE` to a 16 kHz mono WAV containing speech, `LLAMA_AUDIO_FIXTURE` to a longer speech recording and `LLAMA_VOICE_FIXTURES` to a directory containing `first.aiff`, `second.aiff` and `long.wav` (both voices in order). See the tests for model and fixture requirements. Use test audio you have permission to process.
+Some integration tests use optional local fixtures. Set `LLAMA_LATENCY_FIXTURE` to a four-minute 16 kHz mono PCM16 WAV with speech throughout for the background comparison, `LLAMA_DICTATION_FIXTURE` to a 16 kHz mono WAV containing speech, `LLAMA_AUDIO_FIXTURE` to a longer speech recording and `LLAMA_VOICE_FIXTURES` to a directory containing `first.aiff`, `second.aiff` and `long.wav` (both voices in order). See the tests for model and fixture requirements. Use test audio you have permission to process.

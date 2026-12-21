@@ -145,34 +145,47 @@ extension Studio {
     }
 
     func transcribeDictation(_ job: Job, details: AudioSummary) {
-        guard let part = find(job) else { return }
+        guard let session = dictationSession, find(job) != nil else {
+            endDictation(failed: job)
+            hud.close()
+            return
+        }
         editPart(job) { $0.duration = details.duration; $0.peaks = details.peaks; $0.state = .working }
-        let options = SpeechOptions(model: part.model, spellings: spellings)
-        quickTask = Task {
-            defer { quickTask = nil; quickJob = nil; target = nil }
+        quickTask = Task(priority: .userInitiated) {
             do {
-                let output = try await quick.transcribe(library.audio(job.doc, job.part), options: options)
+                let output = try await session.finish(duration: details.duration)
                 edit(job.doc) { $0.integrate(output, chapterID: job.part) }
                 let text = output.revision.passages.map(\.text).joined(separator: " ").trimmingCharacters(in: .whitespacesAndNewlines)
-                if cancelling { hud.close(); return }
-                if text.isEmpty { hud.message("No speech detected"); return }
-                if clipboardOnly {
-                    PasteTarget.copy(text)
-                    hud.message("Copied")
-                } else {
-                    switch target?.paste(text) {
-                    case .pasted: hud.close()
-                    case .needsAccess:
-                        trusted = false
-                        hud.message("Allow Accessibility to paste")
-                    case .changedFocus, .failed:
-                        hud.message("Saved in Dictations")
-                    case nil:
-                        hud.close()
-                    }
-                }
-            } catch { fail(job, error); hud.message("Check Dictations") }
+                let start = ProcessInfo.processInfo.systemUptime
+                let outcome = deliverDictation(text)
+                let timing = session.complete(outcome, deliveryStart: start)
+                edit(job.doc) { $0.dictationTiming = timing }
+                endDictation()
+            } catch {
+                fail(job, error)
+                endDictation(failed: job)
+                hud.message("Check Dictations")
+            }
         }
+    }
+
+    private func deliverDictation(_ text: String) -> DictationTiming.Outcome {
+        if cancelling { hud.close(); return .saved }
+        if text.isEmpty { hud.message("No speech detected"); return .empty }
+        if clipboardOnly {
+            PasteTarget.copy(text)
+            hud.message("Copied")
+            return .copied
+        }
+        switch target?.paste(text) {
+        case .pasted: hud.close(); return .pasted
+        case .needsAccess:
+            trusted = false
+            hud.message("Allow Accessibility to paste")
+        case .changedFocus, .failed: hud.message("Saved in Dictations")
+        case nil: hud.close()
+        }
+        return .saved
     }
 
     func pasteLast() {

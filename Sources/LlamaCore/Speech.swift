@@ -136,6 +136,22 @@ public actor SpeechEngine {
         loaded = nil; parakeet = nil; qwen = nil; whisper = nil; speakerModels = nil
     }
 
+    /// Run on the speech actor, independently of microphone setup. A small
+    /// silent prediction also pays Parakeet's first-use cost while recording.
+    public func prepareDictation(_ model: SpeechModel) async throws -> Bool {
+        guard !busy else { throw AppError("The model is busy.") }
+        guard loaded != model else { return false }
+        busy = true
+        defer { busy = false }
+        try Task.checkCancellation()
+        try await load(model)
+        if parakeet != nil {
+            try Task.checkCancellation()
+            _ = try await decode([Float](repeating: 0, count: WaveWriter.rate), offset: 0, timeline: SpeakerTimeline())
+        }
+        return true
+    }
+
     private func load(_ model: SpeechModel) async throws {
         guard store.installed(model) else { throw AppError("Download \(model.name) in Models, then try again.") }
         guard loaded != model else { return }
@@ -221,7 +237,7 @@ public actor SpeechEngine {
         return SpeakerTimeline(turns: turns, embeddings: result.speakerDatabase ?? [:])
     }
 
-    public func transcribe(_ url: URL, options: SpeechOptions,
+    public func transcribe(_ url: URL, options: SpeechOptions, frames: Range<Int>? = nil,
                            progress: @escaping @Sendable (Double) -> Void = { _ in }) async throws -> SpeechOutput {
         guard !busy else { throw AppError("The model is already transcribing another file.") }
         busy = true
@@ -243,8 +259,8 @@ public actor SpeechEngine {
             await parakeet.setCustomVocabulary(options.model == .parakeet ? terms : [])
         }
         var passages: [Passage] = []
-        let seconds = qwen != nil ? 35 : whisper != nil ? 29 : 120
-        try await AudioFiles.windows(url, seconds: seconds) { samples, offset, fraction in
+        let seconds = qwen != nil ? 35 : whisper != nil ? 29 : AudioFiles.parakeetWindowSeconds
+        try await AudioFiles.windows(url, seconds: seconds, frames: frames) { samples, offset, fraction in
             try Task.checkCancellation()
             if samples.contains(where: { abs($0) > 0.0005 }) {
                 let words = try await self.decode(samples, offset: offset, timeline: timeline)

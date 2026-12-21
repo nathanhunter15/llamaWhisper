@@ -52,6 +52,10 @@ extension Studio {
         cancelling = false
         if dictation {
             quickJob = job
+            dictationSession = DictationSession(engine: quick, url: library.audio(job.doc, job.part),
+                options: SpeechOptions(model: part.model, spellings: dictationDictionary ? spellings : []),
+                background: backgroundDictation, after: draining)
+            draining = nil
             if fromHome && target == nil { selectDoc(doc) }
             else { hud.show(levels, beside: target?.indicatorAnchor) }
         } else {
@@ -62,6 +66,7 @@ extension Studio {
             Task { @MainActor in
                 guard let self, self.recorder?.document == job.doc, !self.paused else { return }
                 self.levels.append(time, peak)
+                if dictation { self.dictationSession?.advance(seconds: time) }
             }
         } failure: { [weak self] error in
             Task { @MainActor in
@@ -83,7 +88,7 @@ extension Studio {
                 recorder = nil
                 starting = false
                 endActivity()
-                if dictation { quickJob = nil; target = nil; hud.close() }
+                if dictation { endDictation(); hud.close() }
                 // A device can fail after delivering the first buffers. Only
                 // discard a failed memo when the sink confirmed it was empty.
                 if !dictation && captured != 0 {
@@ -144,6 +149,7 @@ extension Studio {
         guard let capture = recorder, !stopping else { return }
         // The second tap chooses the destination. Do this before the audio and
         // model work, including when the microphone is still starting up.
+        if isDictating { dictationSession?.markStop() }
         if isDictating, target != nil, !pendingStop, !cancel { target = PasteTarget() }
         if starting { pendingStop = true; cancelling = cancel; return }
         guard let doc = documents.first(where: { $0.id == capture.document }), let part = doc.chapters.last else { return }
@@ -153,12 +159,13 @@ extension Studio {
         if dictation { if cancel { hud.close() } else { hud.processing() } }
         Task {
             defer {
-                stopping = false; recorder = nil; paused = false; levels.reset(); endActivity()
+                stopping = false; recorder = nil; paused = false; levels.reset()
+                if !dictation { endActivity() }
             }
             do {
                 let length = try await capture.stop()
                 if cancel && dictation {
-                    discard(doc.id); quickJob = nil; target = nil
+                    endDictation(); discard(doc.id)
                 } else if length == 0 && doc.chapters.count > 1 {
                     edit(doc.id) { $0.chapters.removeLast() }
                 } else {
@@ -168,7 +175,7 @@ extension Studio {
             } catch {
                 if dictation {
                     fail(job, error)
-                    quickJob = nil; target = nil; hud.message("Check Dictations")
+                    endDictation(failed: job); hud.message("Check Dictations")
                 } else {
                     finalise(job, source: doc.source, repair: true)
                     issue(error.localizedDescription)
@@ -176,6 +183,19 @@ extension Studio {
             }
         }
     }
+    func endDictation(failed: Job? = nil) {
+        if let failed, let session = dictationSession {
+            let timing = session.complete(.failed)
+            edit(failed.doc) { $0.dictationTiming = timing }
+        }
+        draining = dictationSession?.cancel()
+        dictationSession = nil
+        quickTask = nil
+        quickJob = nil
+        target = nil
+        endActivity()
+    }
+
     private func finalise(_ job: Job, source: CaptureSource?, dictation: Bool = false, repair: Bool = false) {
         Task {
             do {
@@ -186,7 +206,7 @@ extension Studio {
                 else { enqueue(job, details: summary) }
             } catch {
                 fail(job, error)
-                if dictation { quickJob = nil; target = nil; hud.message(error.localizedDescription) }
+                if dictation { endDictation(failed: job); hud.message(error.localizedDescription) }
             }
         }
     }

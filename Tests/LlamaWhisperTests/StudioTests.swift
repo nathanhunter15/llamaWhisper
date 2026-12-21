@@ -192,3 +192,43 @@ private func makeAudio(_ root: URL) throws -> URL {
     #expect(studio.atHome && studio.selectedDoc == nil)
     #expect(studio.documents.first?.duration ?? 0 > 0.9)
 }
+
+@Test @MainActor func offlineDictationLogsAndRecoversWithoutPasting() async throws {
+    guard let path = ProcessInfo.processInfo.environment["LLAMA_AUDIO_FIXTURE"] else { return }
+    let suite = UUID().uuidString
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent(suite)
+    let defaults = try #require(UserDefaults(suiteName: suite))
+    defer {
+        defaults.removePersistentDomain(forName: suite)
+        try? FileManager.default.removeItem(at: root)
+    }
+    let studio = Studio(root: root, defaults: defaults, modelStore: ModelStore())
+    studio.loading = false
+    studio.customDriver = { FileInput($0) }
+    studio.spellings = [Spelling("Parakeet")]
+    studio.dictationDictionary = false
+    studio.begin(.dictation)
+    try await waitFor { !studio.starting }
+    let first = try #require(studio.dictationSession)
+    studio.finish(cancel: true)
+    try await waitFor { !studio.live }
+    #expect(studio.quickJob == nil && studio.dictationSession == nil && studio.activity == nil)
+    #expect(first.stopped != nil)
+    studio.begin(.dictation)
+    try await waitFor { !studio.starting }
+    let input = try #require(studio.recorder as? FileInput)
+    let session = try #require(studio.dictationSession)
+    await session.waitForCurrentWork()
+    try await input.play(URL(fileURLWithPath: path))
+    studio.finish()
+    try await waitFor(180) { !studio.live && studio.quickJob == nil }
+    #expect(studio.activity == nil)
+    let saved = try studio.library.load().documents
+    #expect(saved.count == 1)
+    let doc = try #require(saved.first)
+    #expect(doc.kind == .dictation && !doc.text.isEmpty)
+    let timing = try #require(doc.dictationTiming)
+    #expect(timing.model == .parakeet && timing.dictionaryCount == 0)
+    #expect(timing.afterStop > 0 && timing.transcription > 0)
+    #expect(timing.outcome == .saved)
+}

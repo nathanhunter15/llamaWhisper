@@ -90,6 +90,8 @@ final class Studio {
             }
         }
     }
+    var backgroundDictation: Bool { didSet { defaults.set(backgroundDictation, forKey: "backgroundDictation") } }
+    var dictationDictionary: Bool { didSet { defaults.set(dictationDictionary, forKey: "dictationDictionary") } }
     var clipboardOnly: Bool { didSet { defaults.set(clipboardOnly, forKey: "clipboardOnly") } }
     var trusted = ShortcutMonitor.access
     var seenIntro: Bool { didSet { defaults.set(seenIntro, forKey: "seenIntro") } }
@@ -108,6 +110,8 @@ final class Studio {
     var selectedParts: Set<UUID> = []
     var selecting = false
     @ObservationIgnored var releaseModels: Task<Void, Never>?
+    @ObservationIgnored var dictationSession: DictationSession?
+    @ObservationIgnored var draining: Task<Void, Never>?
     @ObservationIgnored var quickTask: Task<Void, Never>?
     @ObservationIgnored var jobTask: Task<Void, Never>?
     @ObservationIgnored var downloadTasks: [SpeechModel: Task<Void, Never>] = [:]
@@ -139,6 +143,8 @@ final class Studio {
         shortcut = DictationKey(rawValue: defaults.string(forKey: "shortcut") ?? "") ?? .off
         hold = defaults.bool(forKey: "hold")
         repeatEnabled = defaults.bool(forKey: "repeatEnabled")
+        backgroundDictation = defaults.object(forKey: "backgroundDictation") as? Bool ?? true
+        dictationDictionary = defaults.object(forKey: "dictationDictionary") as? Bool ?? true
         clipboardOnly = defaults.bool(forKey: "clipboardOnly")
         if let data = defaults.data(forKey: "personalDictionary"),
            let saved = try? JSONDecoder().decode([Spelling].self, from: data) {

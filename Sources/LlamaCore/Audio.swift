@@ -188,13 +188,41 @@ public enum AudioFiles {
         try writer.close()
     }
 
-    /// Bounded windows cut near quiet points, so multi-hour files need no giant sample array.
-    static func windows(_ url: URL, seconds: Int, process: ([Float], Double, Double) async throws -> Void) async throws {
+    public static let parakeetWindowSeconds = 120
+
+    // Always search the same final four seconds for a quiet cut. Keep one
+    // preceding sample because the segmenter cannot return a zero index.
+    static func windowCut(_ samples: [Float]) -> Int {
+        samples.withUnsafeBufferPointer {
+            QwenSegmenter.boundary(in: $0, target: samples.count - 2 * rate, search: 2 * rate)
+        }
+    }
+
+    /// Given a growing WAV, find the exact split that windows() will use
+    /// after stop. Read only completed frames without touching the writer.
+    public static func dictationCut(_ url: URL, from start: Int, available: Int) async throws -> Int? {
+        let end = start + parakeetWindowSeconds * rate
+        guard start >= 0, available > end else { return nil }
+        let lower = end - 4 * rate - 1
         let file = try open(url)
         defer { try? file.close() }
-        let total = (Int(try file.seekToEnd()) - 44) / 2
-        var at = 0
-        guard total > 0 else { throw AppError("No audio was recorded.") }
+        try file.seek(toOffset: UInt64(44 + lower * 2))
+        let bytes = (end - lower) * 2
+        guard let data = try file.read(upToCount: bytes), data.count == bytes else {
+            throw AppError("The recording ended unexpectedly.")
+        }
+        let audio = data.withUnsafeBytes { $0.bindMemory(to: Int16.self).map { Float($0) / 32768 } }
+        return lower + windowCut(audio)
+    }
+
+    /// Bounded windows cut near quiet points, so multi-hour files need no giant sample array.
+    static func windows(_ url: URL, seconds: Int, frames: Range<Int>? = nil, process: ([Float], Double, Double) async throws -> Void) async throws {
+        let file = try open(url)
+        defer { try? file.close() }
+        let length = (Int(try file.seekToEnd()) - 44) / 2
+        let total = frames?.upperBound ?? length
+        var at = frames?.lowerBound ?? 0
+        guard at >= 0, total <= length, total > at else { throw AppError("No audio was recorded.") }
         while at < total {
             try Task.checkCancellation()
             try file.seek(toOffset: UInt64(at * 2 + 44))
@@ -204,9 +232,7 @@ public enum AudioFiles {
             }
             var samples = data.withUnsafeBytes { $0.bindMemory(to: Int16.self).map { Float($0) / 32768 } }
             if at + request < total {
-                let cut = samples.withUnsafeBufferPointer {
-                    QwenSegmenter.boundary(in: $0, target: request - 2 * rate, search: 2 * rate)
-                }
+                let cut = windowCut(samples)
                 samples.removeSubrange(cut...)
             }
             try await process(samples, Double(at) / Double(rate), Double(at + samples.count) / Double(total))

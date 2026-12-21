@@ -10,6 +10,7 @@ struct ToolsView: View {
     @State private var rename: Voice?
     @State private var newName = ""
     @State private var enrolling = false
+    @State private var showTimings = false
     var body: some View {
         Group {
             if enrolling {
@@ -18,6 +19,7 @@ struct ToolsView: View {
                 settings
             }
         }.frame(width: 580, height: 500)
+        .sheet(isPresented: $showTimings) { DictationTimingsView(studio: studio) }
     }
 
     private var settings: some View {
@@ -86,6 +88,11 @@ struct ToolsView: View {
                 Toggle("Paste the last dictation with ⌃⌥⌘V", isOn: $studio.repeatEnabled)
                 if studio.shortcutConflict { Text("Another app is using ⌃⌥⌘V.").foregroundStyle(.secondary) }
                 modelPicker("Dictation model", choice: $studio.dictationModel)
+                if [.parakeet, .english].contains(studio.dictationModel) {
+                    Toggle("Transcribe long dictations while I speak", isOn: $studio.backgroundDictation)
+                }
+                Toggle("Use Dictionary for dictation", isOn: $studio.dictationDictionary)
+                Button("Dictation timing…") { showTimings = true }
             }
             Section("Recordings") {
                 LabeledContent("Microphone") { MicrophoneMenu(studio: studio, maxWidth: 255) }
